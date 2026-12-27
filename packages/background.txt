@@ -1,0 +1,7 @@
+# Background services most people won't miss
+com.sony.dtv.livingfit | Sony ambient/decor screens (not the Google screensaver)
+com.sony.dtv.seeds.iot | Sony cloud/IoT client, controls the TV from Sony's cloud
+com.sony.dtv.seeds.iot.remotestart | Remote start for the above
+com.sony.dtv.seeds.auth | Account login for the above
+com.android.printspooler | Printing
+com.google.android.syncadapters.calendar | Google Calendar sync

@@ -1,0 +1,17 @@
+# Hotel, signage and other pro/B2B features
+# com.sony.dtv.b2b.frameworkextension is left out on purpose: it never runs, and
+# the name suggests the framework may load it.
+com.sony.dtv.b2b.hotelmode | Hotel mode
+com.sony.dtv.b2b.rs232csupport | RS-232C serial control
+com.sony.dtv.b2b.adminpassword | Pro mode admin password
+com.sony.dtv.b2b.deviceadminsettings | Device admin settings
+com.sony.dtv.b2b.importexport | Clone settings between TVs
+com.sony.dtv.b2b.ipcontrolsettings | IP control settings page (Crestron, Home Assistant with a pre-shared key)
+com.sony.dtv.b2b.prosettings | Pro settings
+com.sony.dtv.b2b.softap | Pro mode Wi-Fi access point
+com.sony.dtv.b2b.vendorprotocol | Third-party control protocols
+com.sony.dtv.b2b.noderuntime.normal | Node.js runtime for signage apps
+com.sony.dtv.b2b.noderuntime.privilege | Node.js runtime for signage apps (privileged)
+com.sony.dtv.b2b.noderuntimeextension.bpk | Signage runtime add-on
+com.sony.dtv.b2b.noderuntimeextension.node_20_11_1 | Signage runtime add-on
+com.sony.dtv.b2b.webappruntimedrm | Signage web app DRM

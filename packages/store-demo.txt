@@ -1,0 +1,4 @@
+# Shop floor demo mode
+com.sony.dtv.demosupport | Store demo mode
+com.sony.dtv.demosystemsupport | Store demo speaker/soundbar control
+com.sony.dtv.multiscreendemo | Multi-screen store demo

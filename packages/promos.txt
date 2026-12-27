@@ -1,0 +1,5 @@
+# Sony promotions and sponsored content
+com.sony.dtv.promos | Sony promotional offers
+com.sony.dtv.sonyselect | Sony Select: recommended apps and content
+com.sony.dtv.sonytab | Sony tab: content feed, synced from Sony Select
+android.autoinstalls.config.sony.bravia | List of apps the Play Store preinstalls for Sony

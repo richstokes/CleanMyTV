@@ -1,0 +1,7 @@
+# NOT part of clean.sh. Only run this if you use none of these features:
+#   scripts/disable-group.sh optional
+# Comment out any line you want to keep.
+com.sony.huey.dlna.module | DLNA: play/cast media from a PC or NAS
+com.sony.huey.dlna.renderersettings | DLNA settings
+com.sonyericsson.dlna | DLNA
+com.uei.quicksetsdk.sony | Control a cable box or receiver with the Sony remote

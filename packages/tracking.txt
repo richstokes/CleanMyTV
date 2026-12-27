@@ -1,0 +1,11 @@
+# Tracking, telemetry, diagnostics upload and feedback
+# package | what it is
+tv.samba.ssm | Samba TV: recognises what you watch, for ad targeting
+tv.samba.ssm.ui | Samba TV settings and prompts
+com.sonyericsson.idd.agent | Sony usage/diagnostics collection and upload
+com.sony.dtv.sonybugreportsys | Sony bug report collection
+com.sony.dtv.sonyloglevelsettingsys | Sony log level control
+com.google.android.feedback | Google feedback and crash report sender
+com.google.android.partnersetup | Google partner attribution (RLZ) pings
+com.qterics.da.product | Qterics device agent, used for Sony remote support
+com.sony.dtv.da.service | Sony side of the remote support agent

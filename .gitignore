@@ -1,0 +1,5 @@
+# Local to your TV / network. Never commit these.
+.env
+state/
+snapshots/
+.DS_Store

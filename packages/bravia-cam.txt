@@ -1,0 +1,7 @@
+# Bravia Cam features
+# com.sony.dtv.sensingfusionservice is left out on purpose: Sony's core system
+# service starts it.
+com.sony.dtv.gestureapp | Gesture control
+com.sony.dtv.distancealert | "Sitting too close" alert
+com.sony.dtv.sensingcamera.settings | Camera settings
+com.sony.dtv.sensingcamera.fwupdate | Camera firmware updater
