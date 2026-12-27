@@ -3,3 +3,7 @@
 state/
 snapshots/
 .DS_Store
+
+# Launcher build output and your signing key
+launcher/build/
+launcher/signing.keystore

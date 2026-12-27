@@ -1,0 +1,100 @@
+#!/usr/bin/env bash
+# Build the launcher and make it the TV's home screen. Safe to re-run: it only
+# reinstalls when something changed, and repairs anything that got lost.
+# Usage: ./install-launcher.sh            install, update or repair
+#        ./install-launcher.sh --remove   go back to Google's home screen
+. "$(dirname "${BASH_SOURCE[0]}")/lib/common.sh"
+APP=com.cleanmytv.launcher
+HOME_SCREEN="$APP/.HomeActivity"
+SERVICE="$APP/$APP.HomeService"
+APK="$ROOT/launcher/build/launcher.apk"
+case "${1:-}" in ''|--remove) ;; *) die "usage: $0 [--remove]" ;; esac
+connect
+
+services() { tv settings get secure enabled_accessibility_services | sed 's/^null$//'; }
+# Other enabled services, without ours
+other_services() { services | tr ':' '\n' | grep -vF "$APP/" | grep -v '^$' | paste -sd: - || true; }
+set_services() {
+  if [ -n "$1" ]; then tv settings put secure enabled_accessibility_services "$1"
+  else tv settings delete secure enabled_accessibility_services >/dev/null; fi
+}
+installed_version() { tv dumpsys package "$APP" | sed -n 's/^ *versionName=//p' | head -1; }
+service_running() { tv dumpsys activity services "$APP" | grep -q 'ServiceRecord.*HomeService'; }
+# Not "dumpsys window": after an app hangs, that also prints an old copy of the focus
+on_screen() { tv dumpsys activity activities | sed -n 's/^  ResumedActivity: //p'; }
+in_front() { on_screen | grep -qF "$APP/"; }
+wait_for() { local i; for i in 1 2 3 4 5 6 7 8 9 10; do if "$@"; then return 0; fi; sleep 1; done; return 1; }
+
+# Start from our screen, since Google's only announces itself when it newly appears.
+# The first try can miss if the service has only just been turned on.
+home_works() {
+  tv am start -n "$HOME_SCREEN" >/dev/null 2>&1
+  sleep 1
+  tv am start -a android.intent.action.MAIN -c android.intent.category.HOME >/dev/null 2>&1
+  sleep 2
+  in_front
+}
+
+put_apk() {
+  local out
+  out="$(adb -s "$TV" install -r "$APK" 2>&1 </dev/null)" && return
+  case "$out" in
+    *UPDATE_INCOMPATIBLE*)
+      log "signed with a different key, so replacing the old copy"
+      adb -s "$TV" uninstall "$APP" >/dev/null </dev/null
+      adb -s "$TV" install "$APK" >/dev/null </dev/null ;;
+    *) die "install failed: $out" ;;
+  esac
+}
+
+install() {
+  local want others
+  want="$("$ROOT/launcher/version.sh")"
+  if [ "$(installed_version)" = "$want" ]; then
+    log "ok  launcher $want is already installed"
+  else
+    if [ "$(cat "$ROOT/launcher/build/version" 2>/dev/null || true)" != "$want" ]; then
+      "$ROOT/launcher/build.sh" || die "build failed"
+      printf '%s\n' "$want" > "$ROOT/launcher/build/version"
+    fi
+    put_apk
+    [ "$(installed_version)" = "$want" ] || die "the TV doesn't have the new version"
+    log "installed launcher $want"
+  fi
+
+  if services | tr ':' '\n' | grep -qxF "$SERVICE" && wait_for service_running; then
+    log "ok  Home button service is already on"
+  else
+    others="$(other_services)"
+    set_services "$others"
+    set_services "${others:+$others:}$SERVICE"
+    tv settings put secure accessibility_enabled 1
+    wait_for service_running || die "the Home button service didn't start. Reboot the TV and re-run"
+    log "turned on the Home button service"
+  fi
+
+  # The real check: ask for Google's home screen and see whether ours takes over.
+  # Skipped if someone may be watching something.
+  if on_screen | grep -qE "$APP/|launcherx/|com.android.tv.settings/"; then
+    wait_for home_works || die "Home still goes somewhere else"
+    log "ok  Home opens the launcher"
+  else
+    log "an app is open on the TV, so press Home on the remote to check"
+  fi
+}
+
+remove() {
+  if services | grep -qF "$APP/"; then
+    set_services "$(other_services)"
+    log "turned off the Home button service"
+  fi
+  if [ -n "$(installed_version)" ]; then
+    adb -s "$TV" uninstall "$APP" >/dev/null </dev/null || die "uninstall failed"
+    log "removed the launcher"
+  fi
+  tv am start -a android.intent.action.MAIN -c android.intent.category.HOME >/dev/null 2>&1
+  log "Home is back to Google's launcher"
+}
+
+if [ "${1:-}" = --remove ]; then with_snapshots remove-launcher remove
+else with_snapshots install-launcher install; fi

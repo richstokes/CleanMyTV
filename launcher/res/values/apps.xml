@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Home screen apps, in order: package|name. Four per row.
+         Edit this, then run ./install-launcher.sh -->
+    <string-array name="apps">
+        <item>com.netflix.ninja|Netflix</item>
+        <item>com.apple.atve.sony.appletv|Apple TV</item>
+        <item>com.hulu.livingroomplus|Hulu</item>
+        <item>com.google.android.youtube.tvunplugged|YouTube TV</item>
+        <item>org.videolan.vlc|VLC</item>
+        <item>com.cbs.ott|Paramount+</item>
+        <item>tv.twitch.android.app|Twitch</item>
+        <item>com.amazon.amazonvideo.livingroom|Prime Video</item>
+    </string-array>
+</resources>

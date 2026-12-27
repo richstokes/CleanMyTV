@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# Undo what these scripts changed. Anything that was already off stays off.
+# Undo what the cleanup changed. Anything that was already off stays off.
+# The launcher is separate: ./install-launcher.sh --remove
 # Usage: ./restore.sh [-n]             undo everything
 #        ./restore.sh [-n] <package>   re-enable one package
 . "$(dirname "${BASH_SOURCE[0]}")/lib/common.sh"

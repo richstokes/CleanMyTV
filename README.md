@@ -2,6 +2,8 @@
 
 Scripts to strip tracking, promos and junk background services from a Sony Bravia running Google TV, over adb. Nothing is uninstalled. Packages get disabled, and everything can be put back.
 
+There's also a small ad-free home screen to replace Google's.
+
 Built for and tested on one TV: a BRAVIA 4K VH21 (US) on Android 12. Other Bravias share a lot of these packages, but do a dry run and read the lists first.
 
 ## Setup
@@ -34,6 +36,28 @@ Reboot the TV afterwards with `adb reboot`.
 
 All of them except `snapshot.sh` take `-n` for a dry run.
 
+## Home screen
+
+```bash
+./install-launcher.sh            # install, update or repair
+./install-launcher.sh --remove   # back to Google's home screen
+```
+
+Eight apps, a clock, and buttons for inputs, all apps and settings. The background follows the time of day. It has no network access, and uses each app's own artwork from the TV.
+
+To change the apps or their order, edit `launcher/res/values/apps.xml` and re-run the installer. It only rebuilds and reinstalls when something changed.
+
+Building needs a JDK (17+) and the Android SDK, but not Gradle: `sdkmanager "build-tools;35.0.1" "platforms;android-35"`
+
+How it becomes the home screen is a bit of a workaround. Google's launcher claims Home at a priority normal apps can't match, so setting a different default gets ignored. Disabling it sends Home to Google's recovery screen instead. So the app includes an accessibility service that catches the Home button and steps in if Google's home screen appears.
+
+- Google's launcher is still installed and running behind it, so this doesn't save any RAM. You may see it for a moment at boot
+- Holding Home no longer opens Google's quick settings
+- The service only sees key presses and Google's launcher opening. It acts on Home, ignores other keys, and can't read the screen
+- `launcher/signing.keystore` is created on first build and gitignored. If you lose it the installer just replaces the app, which holds no data
+
+`restore.sh` doesn't touch the launcher. Use `--remove`.
+
 ## Groups
 
 | Group | What goes |
@@ -56,7 +80,7 @@ Each run saves a before/after snapshot and a diff to `snapshots/`. What the scri
 
 ## What this doesn't fix
 
-- Ads on the Google TV home screen, and its Sony tab. Those come from Google's launcher. Try Apps only mode in the TV's account settings, or a different launcher
+- Ads on Google's own home screen, and its Sony tab. Use the home screen above so you don't see them
 - Ads inside apps
 - The advertising ID, which has to be reset or deleted on the TV under Settings > Privacy > Ads
 
