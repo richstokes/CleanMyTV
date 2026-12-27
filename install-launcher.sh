@@ -9,6 +9,8 @@ APP=com.cleanmytv.launcher
 HOME_SCREEN="$APP/.HomeActivity"
 SERVICE="$APP/$APP.HomeService"
 DREAM="$APP/.ClockDream"
+STOCK=com.google.android.apps.tv.launcherx
+WIZARD=com.google.android.tungsten.setupwraith
 APK="$ROOT/launcher/build/launcher.apk"
 case "${1:-}" in ''|--remove) ;; *) die "usage: $0 [--remove]" ;; esac
 connect
@@ -45,6 +47,55 @@ restore_screensaver() {
   if [ -z "$old" ] || [ "$old" = null ]; then tv settings delete secure screensaver_components >/dev/null
   else tv settings put secure screensaver_components "$old"; fi
   log "put back the old screensaver"
+}
+
+is_off() { packages -d --user 0 | grep -qxF "$1"; }
+home_app() {
+  tv cmd package resolve-activity --brief -a android.intent.action.MAIN \
+    -c android.intent.category.HOME | tail -1
+}
+# Whoever saved the Wi-Fi network in use. Android deletes it if they're disabled.
+wifi_owner() {
+  local id
+  id="$(tv cmd wifi status | sed -n 's/.*Net ID: \([0-9]*\).*/\1/p' | head -1)"
+  [ -n "$id" ] || return 0
+  tv dumpsys wifi | awk -v want="ID: $id SSID" '/ID: [0-9]+ SSID/{on=index($0,want)} on' |
+    sed -n 's/.*cname=\([^ :]*\).*/\1/p' | head -1
+}
+online() { tv ping -c 1 -W 3 www.google.com | grep -q 'bytes from'; }
+stock_on() {
+  # Launcher first, or the setup app's recovery screen takes Home
+  local p
+  for p in "$STOCK" "$WIZARD"; do
+    if grep -qsxF "$p" "$STATE/launcher-disabled"; then tv pm enable --user 0 "$p" >/dev/null 2>&1 || true; fi
+  done
+  rm -f "$STATE/launcher-disabled"
+}
+
+# Turn Google's launcher off so ours is the real home screen. The setup app has to
+# go too, as it's next in line for Home. If that isn't safe, HomeService still
+# redirects Home, and Google's launcher carries on in the background.
+stock_off() {
+  local owner p
+  if is_off "$STOCK" && is_off "$WIZARD"; then log "ok  Google's launcher is already off"; return; fi
+  owner="$(wifi_owner)"
+  if [ -z "$owner" ] && ! tv ip route | grep -q 'dev eth'; then
+    log "leaving Google's launcher on: can't tell who saved this Wi-Fi network"; return
+  fi
+  if [ "$owner" = "$WIZARD" ]; then
+    log "leaving Google's launcher on: turning it off would forget your Wi-Fi network."
+    log "  Forget and re-join the network in the TV's settings, then run this again"
+    return
+  fi
+  for p in "$WIZARD" "$STOCK"; do
+    is_off "$p" && continue
+    remember launcher-disabled "$p"
+    tv pm disable-user --user 0 "$p" >/dev/null 2>&1 || true
+  done
+  sleep 3
+  case "$(home_app)" in "$APP"/*) ;; *) stock_on; die "Home didn't move to the launcher, so Google's is back on" ;; esac
+  wait_for online || { stock_on; die "the TV went offline, so Google's launcher is back on"; }
+  log "turned off Google's launcher"
 }
 
 # Start from our screen, since Google's only announces itself when it newly appears.
@@ -98,6 +149,7 @@ install() {
   fi
 
   set_screensaver
+  stock_off
 
   # The real check: ask for Google's home screen and see whether ours takes over.
   # Skipped if someone may be watching something.
@@ -113,6 +165,10 @@ remove() {
   local at_home=0
   if in_front; then at_home=1; fi
   restore_screensaver
+  if [ -s "$STATE/launcher-disabled" ]; then
+    stock_on
+    log "turned Google's launcher back on"
+  fi
   if services | grep -qF "$APP/"; then
     set_services "$(other_services)"
     log "turned off the Home button service"

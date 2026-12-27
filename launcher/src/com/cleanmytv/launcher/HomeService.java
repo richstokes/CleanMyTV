@@ -2,16 +2,19 @@ package com.cleanmytv.launcher;
 
 import android.accessibilityservice.AccessibilityService;
 import android.content.Intent;
+import android.content.pm.PackageManager;
+import android.content.pm.ResolveInfo;
 import android.os.SystemClock;
+import android.provider.Settings;
 import android.view.KeyEvent;
 import android.view.accessibility.AccessibilityEvent;
 
 /**
- * Makes this app the home screen in practice.
+ * Handles the remote's Home and Settings buttons.
  *
- * Google TV's launcher claims Home at a higher priority than a normal app is allowed, so choosing
- * another default is ignored. Disabling it doesn't help either: Home then goes to Google's
- * recovery screen. So this catches the Home button, and steps in if Google's home screen shows up.
+ * Google's launcher normally owns both. The installer turns it off where that's safe, which makes
+ * this app the real home screen but leaves the Settings button doing nothing. Where it can't be
+ * turned off it always wins Home, so this also steps in if Google's home screen shows up.
  *
  * It only gets window changes from Google's launcher, and can't read what's on screen.
  */
@@ -31,14 +34,24 @@ public final class HomeService extends AccessibilityService {
     @Override
     protected void onServiceConnected() {
         // At boot, Google's home screen may already be up before this starts
-        if (SystemClock.elapsedRealtime() < BOOT_WINDOW_MS) goHome();
+        if (SystemClock.elapsedRealtime() < BOOT_WINDOW_MS && !isRealHome()) goHome();
     }
 
     @Override
     protected boolean onKeyEvent(KeyEvent e) {
-        if (e.getKeyCode() != KeyEvent.KEYCODE_HOME) return false;
-        if (e.getAction() == KeyEvent.ACTION_DOWN && e.getRepeatCount() == 0) goHome();
-        return true;
+        boolean pressed = e.getAction() == KeyEvent.ACTION_DOWN && e.getRepeatCount() == 0;
+        switch (e.getKeyCode()) {
+            case KeyEvent.KEYCODE_HOME:
+                if (pressed) goHome();
+                return true;
+            case KeyEvent.KEYCODE_SETTINGS:
+                // With Google's launcher on, leave its quick settings panel alone
+                if (!isRealHome()) return false;
+                if (pressed) HomeActivity.open(this, new Intent(Settings.ACTION_SETTINGS));
+                return true;
+            default:
+                return false;
+        }
     }
 
     @Override
@@ -52,6 +65,13 @@ public final class HomeService extends AccessibilityService {
 
     @Override
     public void onInterrupt() {
+    }
+
+    /** True when Android itself picks this app as Home. */
+    private boolean isRealHome() {
+        ResolveInfo home = getPackageManager().resolveActivity(new Intent(Intent.ACTION_MAIN)
+                .addCategory(Intent.CATEGORY_HOME), PackageManager.MATCH_DEFAULT_ONLY);
+        return home != null && getPackageName().equals(home.activityInfo.packageName);
     }
 
     private void goHome() {

@@ -54,11 +54,13 @@ To change the apps or their order, edit `launcher/res/values/apps.xml` and re-ru
 
 Building needs a JDK (17+) and the Android SDK, but not Gradle: `sdkmanager "build-tools;35.0.1" "platforms;android-35"`
 
-How it becomes the home screen is a bit of a workaround. Google's launcher claims Home at a priority normal apps can't match, so setting a different default gets ignored. Disabling it sends Home to Google's recovery screen instead. So the app includes an accessibility service that catches the Home button and steps in if Google's home screen appears.
+Google's launcher claims Home at a priority normal apps can't match, and Google's setup app (`setupwraith`) is next in line. So the installer turns both off, which frees ~100 MB of RAM and means Google's home screen never loads. `--remove` turns them back on.
 
-- Google's launcher is still installed and running behind it, so this doesn't save any RAM. You may see it for a moment at boot
+- Turning off the setup app deletes any Wi-Fi network it saved. If that's the one you're using, the installer leaves both on and says so. Any other network it saved is forgotten, and `--remove` doesn't bring it back
+- With both left on, the launcher still works. You may see Google's screen for a moment at boot, and it doesn't save any RAM
+- Google's launcher also handled the remote's Settings button, so an accessibility service in the app does that now, along with Home. It ignores other buttons and can't read the screen
 - Holding Home no longer opens Google's quick settings
-- The service only sees key presses and Google's launcher opening. It acts on Home, ignores other keys, and can't read the screen
+- Some people report casting stops working with the setup app off. Check it if you use it
 - `launcher/signing.keystore` is created on first build and gitignored. If you lose it the installer just replaces the app, which holds no data
 
 `restore.sh` doesn't touch the launcher. Use `--remove`.
@@ -91,7 +93,7 @@ Each run saves a before/after snapshot and a diff to `snapshots/`. What the scri
 
 ## Be careful with
 
-- `com.google.android.tungsten.setupwraith` looks like junk but can own your saved Wi-Fi network. Disable it and you may lose Wi-Fi, and adb with it. The scripts refuse to touch it, along with other core packages
+- `com.google.android.tungsten.setupwraith` looks like junk but can own your saved Wi-Fi network. Disable it and you may lose Wi-Fi, and adb with it. Only `install-launcher.sh` touches it, after checking
 - USB debugging leaves adb listening on your network. Turn it off when you're done
 
 [cleanyourtv](https://github.com/gathin23/cleanyourtv) was the inspiration.

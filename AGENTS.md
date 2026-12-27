@@ -29,8 +29,9 @@ README.md covers what the scripts do and how to run them. This is what it doesn'
 
 ## Don't break these
 
-- Don't disable `com.google.android.tungsten.setupwraith`. It owns a saved Wi-Fi network, so you could lose Wi-Fi and adb
-- Don't disable Google's launcher (`com.google.android.apps.tv.launcherx`). Home then goes to setupwraith's recovery screen, not ours. `set-home-activity` is ignored too. Hence `HomeService`
+- Google's launcher (`com.google.android.apps.tv.launcherx`) and setup app (`com.google.android.tungsten.setupwraith`) are both off, via `install-launcher.sh`. Only change them together, through that script
+- Off: setup app first, then launcher. On: the other way round. With only the launcher off, Home goes to the setup app's recovery screen. `set-home-activity` does nothing while either is on
+- Disabling the setup app deletes Wi-Fi networks it saved. This TV's current network was saved by Android itself, so it's safe here. If Wi-Fi is ever set up again, check who owns it first (`wifi_owner` in the script)
 - Disabling `com.sony.dtv.launcherxcustomizer` doesn't remove the Sony tab from Google's home screen. Already tried
 - `com.sony.dtv.sensingfusionservice` is started by Sony's core system service, so it stays
 
@@ -38,12 +39,13 @@ README.md covers what the scripts do and how to run them. This is what it doesn'
 
 - Plain Java in `launcher/`, no Gradle or libraries. Built with JDK 17 and the SDK in `~/Library/Android/sdk`
 - The version is a hash of the source, which is how the installer knows whether to rebuild
+- `HomeService` handles the remote's Home and Settings buttons. It also redirects Home on TVs where Google's launcher has to stay on
 - `HomeService` ignores Google's launcher for 10 seconds after an app is opened. Its events can arrive late and used to pull people back out of apps
 
 Testing gotchas:
 
 - Start the screensaver with `adb shell am start -n com.android.systemui/.Somnambulator`, stop it with `adb shell input keyevent KEYCODE_WAKEUP`
-- `adb shell input keyevent KEYCODE_HOME` skips the service's key handling and lands on Google's launcher first. Only the real remote tests the Home button, so ask the user
+- `adb shell input keyevent` skips the service's key handling. Only the real remote tests the Home and Settings buttons, so ask the user
 - Don't use `mCurrentFocus` from `dumpsys window`. After an app hangs it also prints a stale copy. Use `ResumedActivity` as above
 - `uiautomator` suspends accessibility services while it runs, so `HomeService` won't respond
 - Wait a minute or so after a reboot. The TV is slow and apps can look like they didn't open
