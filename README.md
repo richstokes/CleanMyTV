@@ -97,3 +97,7 @@ Each run saves a before/after snapshot and a diff to `snapshots/`. What the scri
 - USB debugging leaves adb listening on your network. Turn it off when you're done
 
 [cleanyourtv](https://github.com/gathin23/cleanyourtv) was the inspiration.
+
+## License
+
+[MIT](LICENSE)
