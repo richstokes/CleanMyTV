@@ -45,7 +45,7 @@ All of them except `snapshot.sh` take `-n` for a dry run.
 ./install-launcher.sh --remove   # back to Google's home screen
 ```
 
-Eight apps, a clock, and buttons for inputs, all apps and settings. The background follows the time of day. It has no network access, and uses each app's own artwork from the TV.
+Eight apps, a clock, and buttons for inputs, all apps and settings. The background changes color with the time of day. It has no network access, and uses each app's own artwork from the TV.
 
 To change the apps or their order, edit `launcher/res/values/apps.xml` and re-run the installer. It only rebuilds and reinstalls when something changed.
 

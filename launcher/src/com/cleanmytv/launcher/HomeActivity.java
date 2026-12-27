@@ -169,7 +169,8 @@ public final class HomeActivity extends Activity {
         Calendar c = Calendar.getInstance();
         float hour = c.get(Calendar.HOUR_OF_DAY) + c.get(Calendar.MINUTE) / 60f;
         new Thread(() -> {
-            Bitmap b = Sky.paint(960, 540, hour);
+            Bitmap b = Bitmap.createBitmap(Sky.pixels(960, 540, hour), 960, 540,
+                    Bitmap.Config.ARGB_8888);
             handler.post(() -> root.setBackground(new BitmapDrawable(getResources(), b)));
         }).start();
     }
