@@ -2,7 +2,7 @@
 
 Scripts to strip tracking, promos and junk background services from a Sony Bravia running Google TV, over adb. Nothing is uninstalled. Packages get disabled, and everything can be put back.
 
-There's also a small ad-free home screen and screensaver to replace Google's.
+There's also a clean ad-free home screen and screensaver to replace Google's.
 
 ![The home screen: eight app tiles in two rows, with a clock and three small buttons](docs/launcher.png)
 
