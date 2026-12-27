@@ -9,7 +9,6 @@ import android.content.pm.ResolveInfo;
 import android.graphics.Bitmap;
 import android.graphics.Color;
 import android.graphics.Typeface;
-import android.graphics.drawable.BitmapDrawable;
 import android.graphics.drawable.GradientDrawable;
 import android.graphics.drawable.StateListDrawable;
 import android.media.tv.TvContract;
@@ -18,6 +17,7 @@ import android.media.tv.TvInputManager;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
+import android.os.SystemClock;
 import android.provider.Settings;
 import android.view.Gravity;
 import android.view.View;
@@ -39,11 +39,14 @@ import java.util.Set;
 
 public final class HomeActivity extends Activity {
     private static final int PER_ROW = 4;
+    private static final float SKY_ZOOM = 1.25f;
 
     private final Handler handler = new Handler(Looper.getMainLooper());
     private final Runnable skyTick = this::paintSky;
+    private final Runnable driftTick = this::drift;
     private float dp;
     private FrameLayout root;
+    private ImageView sky;
     private LinearLayout tiles;
     private LinearLayout bar;
     private View overlay;
@@ -58,6 +61,10 @@ public final class HomeActivity extends Activity {
         root = new FrameLayout(this);
         root.setClipChildren(false);
         setContentView(root);
+
+        sky = new ImageView(this);
+        sky.setScaleType(ImageView.ScaleType.FIT_XY);
+        root.addView(sky, new FrameLayout.LayoutParams(-1, -1));
 
         tiles = column();
         FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(-2, -2,
@@ -93,12 +100,14 @@ public final class HomeActivity extends Activity {
         super.onResume();
         showTiles();
         paintSky();
+        drift();
     }
 
     @Override
     protected void onPause() {
         super.onPause();
         handler.removeCallbacks(skyTick);
+        handler.removeCallbacks(driftTick);
     }
 
     /** Home pressed while already here: back to the start. */
@@ -163,6 +172,13 @@ public final class HomeActivity extends Activity {
         if (tiles.getChildCount() > 0) ((ViewGroup) tiles.getChildAt(0)).getChildAt(0).requestFocus();
     }
 
+    /** Follows the TV's uptime, so the background doesn't jump when you come back to it. */
+    private void drift() {
+        handler.removeCallbacks(driftTick);
+        Drift.slide(sky, SKY_ZOOM, SystemClock.elapsedRealtime() / 60000.0);
+        handler.postDelayed(driftTick, Drift.STEP_MS);
+    }
+
     private void paintSky() {
         handler.removeCallbacks(skyTick);
         handler.postDelayed(skyTick, 10 * 60 * 1000);
@@ -171,7 +187,7 @@ public final class HomeActivity extends Activity {
         new Thread(() -> {
             Bitmap b = Bitmap.createBitmap(Sky.pixels(960, 540, hour, 1), 960, 540,
                     Bitmap.Config.ARGB_8888);
-            handler.post(() -> root.setBackground(new BitmapDrawable(getResources(), b)));
+            handler.post(() -> sky.setImageBitmap(b));
         }).start();
     }
 

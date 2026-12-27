@@ -46,7 +46,7 @@ All of them except `snapshot.sh` and `install-htop.sh` take `-n` for a dry run.
 ./install-launcher.sh --remove   # back to Google's home screen and your old screensaver
 ```
 
-Eight apps, a clock, and buttons for inputs, all apps and settings. The background changes color with the time of day. It has no network access, and uses each app's own artwork from the TV.
+Eight apps, a clock, and buttons for inputs, all apps and settings. The background moves slowly and changes color with the time of day. It has no network access, and uses each app's own artwork from the TV.
 
 The screensaver is a dim version of the same background with a drifting clock. Everything moves slowly so nothing burns in. It starts after whatever idle time the TV is already set to.
 

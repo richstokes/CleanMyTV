@@ -19,7 +19,6 @@ import java.util.Calendar;
 public final class ClockDream extends DreamService {
     private static final float LIGHT = 0.38f;
     private static final float ZOOM = 1.3f;
-    private static final long STEP_MS = 50;
     private static final long REPAINT_MS = 10 * 60 * 1000;
 
     private final Handler handler = new Handler(Looper.getMainLooper());
@@ -40,8 +39,6 @@ public final class ClockDream extends DreamService {
         root.setBackgroundColor(0xFF000000);
         sky = new ImageView(this);
         sky.setScaleType(ImageView.ScaleType.FIT_XY);
-        sky.setScaleX(ZOOM);
-        sky.setScaleY(ZOOM);
         root.addView(sky, new FrameLayout.LayoutParams(-1, -1));
 
         LinearLayout box = new LinearLayout(this);
@@ -77,18 +74,11 @@ public final class ClockDream extends DreamService {
         double min = (SystemClock.uptimeMillis() - started) / 60000.0;
         float margin = 0.05f * root.getWidth();
         clock.setTranslationX(margin + (root.getWidth() - clock.getWidth() - 2 * margin)
-                * wave(min / 14.6 + 0.12));
+                * Drift.wave(min / 14.6 + 0.12));
         clock.setTranslationY(margin + (root.getHeight() - clock.getHeight() - 2 * margin)
-                * wave(min / 9.8 + 0.2));
-        // The ribbons slide too, within the part that's zoomed off screen
-        sky.setTranslationX((wave(min / 11.4) - 0.5f) * (ZOOM - 1) * root.getWidth());
-        sky.setTranslationY((wave(min / 6.2) - 0.5f) * (ZOOM - 1) * root.getHeight());
-        handler.postDelayed(step, STEP_MS);
-    }
-
-    /** 0 to 1 and back, once per turn. */
-    private static float wave(double turns) {
-        return (float) (0.5 - 0.5 * Math.cos(turns * 2 * Math.PI));
+                * Drift.wave(min / 9.8 + 0.2));
+        Drift.slide(sky, ZOOM, min);
+        handler.postDelayed(step, Drift.STEP_MS);
     }
 
     private void paint() {
