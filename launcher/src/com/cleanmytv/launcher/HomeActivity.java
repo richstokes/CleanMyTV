@@ -57,6 +57,7 @@ public final class HomeActivity extends Activity {
     private ImageView sky;
     private LinearLayout tiles;
     private LinearLayout bar;
+    private LinearLayout clock;
     // Pages on top of the home screen, and what had focus before each one opened
     private final List<View> overlays = new ArrayList<>();
     private final List<View> returnFocus = new ArrayList<>();
@@ -83,10 +84,16 @@ public final class HomeActivity extends Activity {
         sky.setScaleType(ImageView.ScaleType.FIT_XY);
         root.addView(sky, new FrameLayout.LayoutParams(-1, -1));
 
+        // Darkens the backdrop, most of all behind the tiles
+        View scrim = new View(this);
+        scrim.setBackground(new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
+                new int[]{0x40030309, 0x6F030309, 0xB8030309}));
+        root.addView(scrim, new FrameLayout.LayoutParams(-1, -1));
+
         tiles = column();
         FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(-2, -2,
                 Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL);
-        lp.bottomMargin = px(34);
+        lp.bottomMargin = px(70);
         root.addView(tiles, lp);
 
         bar = new LinearLayout(this);
@@ -97,19 +104,31 @@ public final class HomeActivity extends Activity {
         buttons.addView(button(R.drawable.ic_settings, "Settings",
                 () -> open(this, new Intent(Settings.ACTION_SETTINGS))));
         bar.addView(buttons);
-        TextClock clock = new TextClock(this);
-        clock.setFormat12Hour("h:mm");
-        clock.setFormat24Hour("H:mm");
-        clock.setTextColor(Color.WHITE);
-        clock.setTextSize(21);
-        clock.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
-        LinearLayout.LayoutParams cp = new LinearLayout.LayoutParams(-2, -2);
-        cp.leftMargin = px(14);
-        bar.addView(clock, cp);
         lp = new FrameLayout.LayoutParams(-2, -2, Gravity.TOP | Gravity.END);
         lp.topMargin = px(30);
         lp.rightMargin = px(70);
         root.addView(bar, lp);
+
+        clock = column();
+        TextClock time = new TextClock(this);
+        time.setFormat12Hour("h:mm");
+        time.setFormat24Hour("H:mm");
+        time.setTextColor(Color.WHITE);
+        time.setTextSize(68);
+        time.setTypeface(Typeface.create("sans-serif-light", Typeface.NORMAL));
+        time.setLetterSpacing(-0.015f);
+        time.setIncludeFontPadding(false);
+        clock.addView(time);
+        TextClock date = new TextClock(this);
+        date.setFormat12Hour("EEEE, MMMM d");
+        date.setFormat24Hour("EEEE, MMMM d");
+        date.setTextColor(0xB8FFFFFF);
+        date.setTextSize(17);
+        clock.addView(date);
+        lp = new FrameLayout.LayoutParams(-2, -2, Gravity.TOP | Gravity.START);
+        lp.topMargin = px(28);
+        lp.leftMargin = px(70);
+        root.addView(clock, lp);
 
         hint = new TextView(this);
         hint.setTextColor(Color.WHITE);
@@ -183,12 +202,12 @@ public final class HomeActivity extends Activity {
                 row.setClipChildren(false);
                 row.setClipToPadding(false);
                 LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-2, -2);
-                if (i > 0) lp.topMargin = px(12);
+                if (i > 0) lp.topMargin = px(20);
                 tiles.addView(row, lp);
             }
             Tile t;
             if (i < apps.size()) {
-                t = tile(apps.get(i), name(apps.get(i)), 190, i % PER_ROW > 0);
+                t = tile(apps.get(i), name(apps.get(i)), 190, i % PER_ROW > 0, false);
                 t.setOnClickListener(v -> {
                     if (placing != null) place(home.indexOf(t));
                     else t.launch();
@@ -199,7 +218,7 @@ public final class HomeActivity extends Activity {
                 });
                 home.add(t);
             } else {
-                t = tile("", "Add an app", 190, i % PER_ROW > 0);
+                t = tile("", "Add an app", 190, i % PER_ROW > 0, false);
                 t.setOnClickListener(v -> {
                     if (placing != null) place(home.size());
                     else pick("Add an app", home.size());
@@ -358,8 +377,7 @@ public final class HomeActivity extends Activity {
     private void startPlacing(Tile app) {
         closeOverlays();
         placing = app.pkg;
-        hint.setText("Choose a tile for " + app.name + ". Back cancels");
-        hint.setVisibility(View.VISIBLE);
+        hint("Choose a tile for " + app.name + ". Back cancels");
         bar.setVisibility(View.INVISIBLE); // keeps focus on the tiles
         focus(0);
     }
@@ -373,8 +391,15 @@ public final class HomeActivity extends Activity {
     private void stopPlacing() {
         if (placing == null) return;
         placing = null;
-        hint.setVisibility(View.GONE);
+        hint(null);
         bar.setVisibility(View.VISIBLE);
+    }
+
+    /** Instructions in place of the clock, or null to bring the clock back. */
+    private void hint(String text) {
+        hint.setText(text);
+        hint.setVisibility(text == null ? View.GONE : View.VISIBLE);
+        clock.setVisibility(text == null ? View.VISIBLE : View.INVISIBLE);
     }
 
     private void put(String pkg, int slot) {
@@ -400,6 +425,7 @@ public final class HomeActivity extends Activity {
         }
         if (plus != null) plus.animate().alpha(0.4f).setDuration(150);
         bar.animate().alpha(0.4f).setDuration(150);
+        hint("Arrows move, OK saves. Back cancels");
         t.setLifted(true);
     }
 
@@ -485,6 +511,7 @@ public final class HomeActivity extends Activity {
         bar.animate().alpha(1).setDuration(150);
         moving.setLifted(false);
         moving = null;
+        hint(null);
         if (!save) return;
         save(current());
         shown = state(current()); // already showing this order, so don't rebuild it next time
@@ -538,7 +565,7 @@ public final class HomeActivity extends Activity {
                 row.setClipToPadding(false);
                 list.addView(row);
             }
-            Tile t = tile(pkg, r.loadLabel(pm).toString(), 148, n++ % 5 > 0);
+            Tile t = tile(pkg, r.loadLabel(pm).toString(), 148, n++ % 5 > 0, true);
             setup.accept(t);
             row.addView(t);
         }
@@ -634,15 +661,16 @@ public final class HomeActivity extends Activity {
         }
         tiles.setVisibility(visibility);
         bar.setVisibility(visibility);
+        clock.setVisibility(visibility);
     }
 
     // ---- Small views ----
 
-    private Tile tile(String pkg, String name, int width, boolean gap) {
-        Tile t = new Tile(this, pkg, name, px(width), px(width * 9 / 16), dp);
+    private Tile tile(String pkg, String name, int width, boolean gap, boolean labeled) {
+        Tile t = new Tile(this, pkg, name, px(width), px(width * 9 / 16), dp, labeled);
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-2, -2);
         if (gap) lp.leftMargin = px(20);
-        lp.bottomMargin = px(6);
+        if (labeled) lp.bottomMargin = px(6);
         t.setLayoutParams(lp);
         return t;
     }
