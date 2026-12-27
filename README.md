@@ -54,7 +54,7 @@ Building needs a JDK (17+) and the Android SDK, but not Gradle: `sdkmanager "bui
 
 Google's launcher claims Home at a priority normal apps can't match, and Google's setup app (`setupwraith`) is next in line. So the installer turns both off, which frees ~100 MB of RAM and means Google's home screen never loads. `--remove` turns them back on.
 
-- Turning off the setup app deletes any Wi-Fi network it saved. If that's the one you're using, the installer leaves both on and says so. Any other network it saved is forgotten, and `--remove` doesn't bring it back
+- Android forgets any Wi-Fi network the setup app saved when it's turned off, and `--remove` doesn't bring it back. The installer checks first: if that would include the network you're using, it leaves both apps on and tells you
 - With both left on, the launcher still works. You may see Google's screen for a moment at boot, and it doesn't save any RAM
 - Google's launcher also handled the remote's Settings button, so an accessibility service in the app does that now, along with Home. It ignores other buttons and can't read the screen
 - Holding Home no longer opens Google's quick settings
