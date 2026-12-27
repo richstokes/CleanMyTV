@@ -2,7 +2,7 @@
 # Undo what the cleanup changed. Anything that was already off stays off.
 # The launcher is separate: ./install-launcher.sh --remove
 # Usage: ./restore.sh [-n]             undo everything
-#        ./restore.sh [-n] <package>   re-enable one package
+#        ./restore.sh [-n] <name>      undo one package or setting
 . "$(dirname "${BASH_SOURCE[0]}")/lib/common.sh"
 if [ "${1:-}" = -n ]; then export DRY_RUN=1; shift; fi
 only="${1:-}"
@@ -26,13 +26,14 @@ run() {
       fi
     done < "$STATE/disabled.tsv"
   fi
-  if [ -n "$only" ]; then
-    [ "$matched" = 1 ] || die "$only was not disabled by these scripts"
-  elif [ -s "$STATE/settings.tsv" ]; then
+  if [ -s "$STATE/settings.tsv" ]; then
     while IFS="$TAB" read -r ns key old; do
+      [ -z "$only" ] || [ "$only" = "$key" ] || continue
+      matched=1
       put_back "$ns" "$key" "$old"
     done < "$STATE/settings.tsv"
   fi
+  [ -z "$only" ] || [ "$matched" = 1 ] || die "$only was not changed by these scripts"
   [ "$failed" -eq 0 ]
 }
 with_snapshots restore run
