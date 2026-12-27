@@ -10,8 +10,9 @@ final class Drift {
     static void slide(View v, float zoom, double minutes) {
         v.setScaleX(zoom);
         v.setScaleY(zoom);
-        v.setTranslationX((wave(minutes / 11.4) - 0.5f) * (zoom - 1) * v.getWidth());
-        v.setTranslationY((wave(minutes / 6.2) - 0.5f) * (zoom - 1) * v.getHeight());
+        // Across and back in about two minutes, up and down in about one: slow, but you can see it
+        v.setTranslationX((wave(minutes / 1.9) - 0.5f) * (zoom - 1) * v.getWidth());
+        v.setTranslationY((wave(minutes / 1.1) - 0.5f) * (zoom - 1) * v.getHeight());
     }
 
     /** 0 to 1 and back, once per turn. */
