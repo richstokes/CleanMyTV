@@ -14,6 +14,8 @@ run() {
   # shellcheck disable=SC2086
   "$ROOT/scripts/disable-group.sh" $DEFAULT_GROUPS || return 1
   "$ROOT/scripts/settings.sh" || return 1
-  "$ROOT/scripts/clear-caches.sh"
+  "$ROOT/scripts/clear-caches.sh" || return 1
+  # Nice to have, and it needs a download, so a failure here doesn't matter
+  "$ROOT/scripts/install-htop.sh" || log "warning: couldn't install htop, carrying on without it"
 }
 with_snapshots clean run

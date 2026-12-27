@@ -7,6 +7,7 @@
 if [ "${1:-}" = -n ]; then export DRY_RUN=1; shift; fi
 only="${1:-}"
 connect
+export TV_HOST
 [ -s "$STATE/disabled.tsv" ] || [ -s "$STATE/settings.tsv" ] ||
   die "nothing recorded for this TV in state/. By hand: adb shell pm enable <package>"
 
@@ -32,6 +33,9 @@ run() {
       matched=1
       put_back "$ns" "$key" "$old"
     done < "$STATE/settings.tsv"
+  fi
+  if [ -z "$only" ]; then
+    "$ROOT/scripts/install-htop.sh" --remove || log "warning: couldn't remove htop"
   fi
   [ -z "$only" ] || [ "$matched" = 1 ] || die "$only was not changed by these scripts"
   [ "$failed" -eq 0 ]

@@ -1,24 +1,28 @@
 #!/usr/bin/env bash
 # Put htop on the TV, using Termux's Android build. Does nothing if it already works.
-# Usage: scripts/install-htop.sh            install or repair
-#        scripts/install-htop.sh --remove
+# Usage: scripts/install-htop.sh [-n]            install or repair
+#        scripts/install-htop.sh [-n] --remove
 # Then:  adb shell -t /data/local/tmp/htop
 # To update, remove it and install again.
 . "$(dirname "${BASH_SOURCE[0]}")/../lib/common.sh"
 REPO=https://packages.termux.dev/apt/termux-main
 BIN=/data/local/tmp/htop
 FILES=/data/local/tmp/htop-files
-case "${1:-}" in ''|--remove) ;; *) die "usage: $0 [--remove]" ;; esac
+if [ "${1:-}" = -n ]; then export DRY_RUN=1; shift; fi
+case "${1:-}" in ''|--remove) ;; *) die "usage: $0 [-n] [--remove]" ;; esac
 connect
 
 version() { tv "$BIN --version 2>/dev/null" | grep '^htop ' || true; }
 
 if [ "${1:-}" = --remove ]; then
+  if [ -z "$(tv "ls -d $BIN $FILES 2>/dev/null")" ]; then log "ok  htop isn't installed"; exit; fi
+  if [ "$DRY_RUN" = 1 ]; then log "would remove htop"; exit; fi
   tv rm -rf "$BIN" "$FILES"
   log "removed htop"
   exit
 fi
 if [ -n "$(version)" ]; then log "ok  $(version) is already installed"; exit; fi
+if [ "$DRY_RUN" = 1 ]; then log "would install htop"; exit; fi
 
 case "$(tv getprop ro.product.cpu.abi)" in
   armeabi*) arch=arm ;;
