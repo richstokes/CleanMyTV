@@ -3,6 +3,7 @@ package com.cleanmytv.launcher;
 import android.app.Activity;
 import android.content.Context;
 import android.content.Intent;
+import android.content.SharedPreferences;
 import android.content.pm.PackageInfo;
 import android.content.pm.PackageManager;
 import android.content.pm.ResolveInfo;
@@ -38,9 +39,11 @@ import java.util.Collections;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
+import java.util.function.Consumer;
 
 public final class HomeActivity extends Activity {
     private static final int PER_ROW = 4;
+    private static final int MAX_TILES = 2 * PER_ROW;
     private static final float SKY_ZOOM = 1.25f;
 
     private final Handler handler = new Handler(Looper.getMainLooper());
@@ -55,6 +58,9 @@ public final class HomeActivity extends Activity {
     private View returnFocus;
     private String shown = "";
     private final List<Tile> home = new ArrayList<>();
+    private Tile plus; // null when the home screen is full
+    private TextView hint;
+    private String placing; // app from the all apps list that's waiting for a tile
     // While a tile is being moved: the tile, the order to go back to, and where each slot is
     private Tile moving;
     private List<Tile> before;
@@ -100,6 +106,16 @@ public final class HomeActivity extends Activity {
         lp.topMargin = px(30);
         lp.rightMargin = px(70);
         root.addView(bar, lp);
+
+        hint = new TextView(this);
+        hint.setTextColor(Color.WHITE);
+        hint.setTextSize(21);
+        hint.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
+        hint.setVisibility(View.GONE);
+        lp = new FrameLayout.LayoutParams(-2, -2, Gravity.TOP | Gravity.START);
+        lp.topMargin = px(34);
+        lp.leftMargin = px(70);
+        root.addView(hint, lp);
     }
 
     @Override
@@ -114,6 +130,7 @@ public final class HomeActivity extends Activity {
     protected void onPause() {
         super.onPause();
         drop(true);
+        stopPlacing();
         handler.removeCallbacks(skyTick);
         handler.removeCallbacks(driftTick);
     }
@@ -123,12 +140,14 @@ public final class HomeActivity extends Activity {
     protected void onNewIntent(Intent intent) {
         super.onNewIntent(intent);
         drop(true);
+        stopPlacing();
         closeOverlay();
-        focusFirst();
+        focus(0);
     }
 
     @Override
     public void onBackPressed() {
+        stopPlacing();
         closeOverlay(); // and never leave the home screen
     }
 
@@ -145,48 +164,182 @@ public final class HomeActivity extends Activity {
 
     private void showTiles() {
         List<String> apps = apps();
-        // Only rebuild when one of the apps was installed, updated or removed
-        StringBuilder now = new StringBuilder();
-        for (String app : apps) now.append(app).append(updated(app.split("\\|")[0]));
-        if (now.toString().equals(shown)) return;
-        shown = now.toString();
+        // Only rebuild when the choice of apps changed, or one of them was updated
+        String now = state(apps);
+        if (now.equals(shown)) return;
+        shown = now;
 
         tiles.removeAllViews();
         home.clear();
-        LinearLayout row = null;
-        for (int i = 0; i < apps.size(); i++) {
+        plus = null;
+        int n = Math.min(apps.size() + 1, MAX_TILES); // one extra for the plus, if there's room
+        for (int i = 0; i < n; i++) {
             if (i % PER_ROW == 0) {
-                row = new LinearLayout(this);
+                LinearLayout row = new LinearLayout(this);
                 row.setClipChildren(false);
                 row.setClipToPadding(false);
                 LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-2, -2);
                 if (i > 0) lp.topMargin = px(12);
                 tiles.addView(row, lp);
             }
-            String[] app = apps.get(i).split("\\|");
-            Tile t = tile(app[0], app[1], 190, i % PER_ROW > 0);
-            t.setOnLongClickListener(v -> {
-                lift(t);
-                return true;
-            });
-            home.add(t);
-            row.addView(t);
+            Tile t;
+            if (i < apps.size()) {
+                t = tile(apps.get(i), name(apps.get(i)), 190, i % PER_ROW > 0);
+                t.setOnClickListener(v -> {
+                    if (placing != null) place(home.indexOf(t));
+                    else t.launch();
+                });
+                t.setOnLongClickListener(v -> {
+                    if (placing == null) showMenu(t);
+                    return true;
+                });
+                home.add(t);
+            } else {
+                t = tile("", "Add an app", 190, i % PER_ROW > 0);
+                t.setOnClickListener(v -> {
+                    if (placing != null) place(home.size());
+                    else pick("Add an app", home.size());
+                });
+                plus = t;
+            }
+            ((ViewGroup) tiles.getChildAt(i / PER_ROW)).addView(t);
         }
-        focusFirst();
+        focus(0);
     }
 
-    /** The apps in apps.xml, in the order chosen on the TV. New ones go last. */
+    /** Packages to show: the ones chosen on the TV or, until then, those in apps.xml. */
     private List<String> apps() {
-        List<String> apps = new ArrayList<>(Arrays.asList(getResources().getStringArray(R.array.apps)));
-        List<String> order = Arrays.asList(
-                getPreferences(MODE_PRIVATE).getString("order", "").split(","));
-        Collections.sort(apps, (a, b) -> Integer.compare(rank(order, a), rank(order, b)));
+        SharedPreferences prefs = getPreferences(MODE_PRIVATE);
+        List<String> want = new ArrayList<>();
+        if (prefs.contains("order")) {
+            want.addAll(Arrays.asList(prefs.getString("order", "").split(",")));
+        } else {
+            for (String app : getResources().getStringArray(R.array.apps)) want.add(app.split("\\|")[0]);
+        }
+        List<String> apps = new ArrayList<>();
+        for (String pkg : want) {
+            if (apps.size() < MAX_TILES && !pkg.isEmpty() && !apps.contains(pkg)
+                    && getPackageManager().getLeanbackLaunchIntentForPackage(pkg) != null) apps.add(pkg);
+        }
         return apps;
     }
 
-    private static int rank(List<String> order, String app) {
-        int i = order.indexOf(app.split("\\|")[0]);
-        return i < 0 ? Integer.MAX_VALUE : i;
+    /** The short name from apps.xml if it has one, otherwise what the app calls itself. */
+    private String name(String pkg) {
+        for (String app : getResources().getStringArray(R.array.apps)) {
+            String[] a = app.split("\\|");
+            if (a[0].equals(pkg)) return a[1];
+        }
+        try {
+            PackageManager pm = getPackageManager();
+            return pm.getApplicationLabel(pm.getApplicationInfo(pkg, 0)).toString();
+        } catch (PackageManager.NameNotFoundException e) {
+            return pkg;
+        }
+    }
+
+    private String state(List<String> apps) {
+        StringBuilder s = new StringBuilder("apps:");
+        for (String pkg : apps) s.append(pkg).append(updated(pkg)).append(',');
+        return s.toString();
+    }
+
+    private List<String> current() {
+        List<String> apps = new ArrayList<>();
+        for (Tile t : home) apps.add(t.pkg);
+        return apps;
+    }
+
+    private void save(List<String> apps) {
+        getPreferences(MODE_PRIVATE).edit().putString("order", String.join(",", apps)).apply();
+    }
+
+    private long updated(String pkg) {
+        try {
+            PackageInfo p = getPackageManager().getPackageInfo(pkg, 0);
+            return p.lastUpdateTime;
+        } catch (PackageManager.NameNotFoundException e) {
+            return 0;
+        }
+    }
+
+    private void focus(int i) {
+        if (i < home.size()) home.get(i).requestFocus();
+        else if (plus != null) plus.requestFocus();
+        else if (!home.isEmpty()) home.get(home.size() - 1).requestFocus();
+    }
+
+    // ---- Choosing apps ----
+
+    private void showMenu(Tile t) {
+        LinearLayout list = column();
+        list.addView(line("Move", true, () -> {
+            closeOverlay();
+            lift(t);
+        }));
+        list.addView(line("Replace with another app", true, () -> {
+            closeOverlay();
+            pick("Replace " + t.name, home.indexOf(t));
+        }));
+        list.addView(line("Remove from home screen", true, () -> {
+            closeOverlay();
+            int at = home.indexOf(t);
+            List<String> apps = current();
+            apps.remove(at);
+            save(apps);
+            showTiles();
+            focus(Math.min(at, Math.max(0, apps.size() - 1)));
+        }));
+        showOverlay(t.name, null, list);
+    }
+
+    /** Choose an app for a slot, from the ones that aren't on the home screen yet. */
+    private void pick(String title, int slot) {
+        LinearLayout grid = appGrid(new HashSet<>(current()), t -> t.setOnClickListener(v -> {
+            closeOverlay();
+            put(t.pkg, slot);
+        }));
+        if (grid.getChildCount() == 0) {
+            Toast.makeText(this, "All your apps are already here", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        showOverlay(title, null, grid);
+    }
+
+    /** Back to the home screen to choose which tile this app goes on. */
+    private void startPlacing(Tile app) {
+        if (current().contains(app.pkg)) {
+            Toast.makeText(this, app.name + " is already on your home screen", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        closeOverlay();
+        placing = app.pkg;
+        hint.setText("Choose a tile for " + app.name + ". Back cancels");
+        hint.setVisibility(View.VISIBLE);
+        bar.setVisibility(View.INVISIBLE); // keeps focus on the tiles
+        focus(0);
+    }
+
+    private void place(int slot) {
+        String pkg = placing;
+        stopPlacing();
+        put(pkg, slot);
+    }
+
+    private void stopPlacing() {
+        if (placing == null) return;
+        placing = null;
+        hint.setVisibility(View.GONE);
+        bar.setVisibility(View.VISIBLE);
+    }
+
+    private void put(String pkg, int slot) {
+        List<String> apps = current();
+        if (slot < apps.size()) apps.set(slot, pkg);
+        else apps.add(pkg);
+        save(apps);
+        showTiles();
+        focus(slot);
     }
 
     // ---- Moving tiles ----
@@ -201,6 +354,7 @@ public final class HomeActivity extends Activity {
             slotY[i] = ((View) home.get(i).getParent()).getTop();
             if (home.get(i) != t) home.get(i).animate().alpha(0.4f).setDuration(150);
         }
+        if (plus != null) plus.animate().alpha(0.4f).setDuration(150);
         bar.animate().alpha(0.4f).setDuration(150);
         t.setLifted(true);
     }
@@ -272,6 +426,7 @@ public final class HomeActivity extends Activity {
             t.setTranslationY(y[i]);
             t.animate().translationX(0).translationY(0).setDuration(220);
         }
+        if (plus != null) ((ViewGroup) tiles.getChildAt(x.length / PER_ROW)).addView(plus);
         home.clear();
         home.addAll(next);
         moving.requestFocus();
@@ -282,30 +437,13 @@ public final class HomeActivity extends Activity {
         if (moving == null) return;
         if (!save) arrange(before);
         for (Tile t : home) t.animate().alpha(1).setDuration(150);
+        if (plus != null) plus.animate().alpha(1).setDuration(150);
         bar.animate().alpha(1).setDuration(150);
         moving.setLifted(false);
         moving = null;
         if (!save) return;
-        StringBuilder order = new StringBuilder();
-        for (Tile t : home) order.append(t.pkg).append(',');
-        getPreferences(MODE_PRIVATE).edit().putString("order", order.toString()).apply();
-        // Already showing this order, so don't rebuild it next time
-        StringBuilder now = new StringBuilder();
-        for (String app : apps()) now.append(app).append(updated(app.split("\\|")[0]));
-        shown = now.toString();
-    }
-
-    private long updated(String pkg) {
-        try {
-            PackageInfo p = getPackageManager().getPackageInfo(pkg, 0);
-            return p.lastUpdateTime;
-        } catch (PackageManager.NameNotFoundException e) {
-            return 0;
-        }
-    }
-
-    private void focusFirst() {
-        if (tiles.getChildCount() > 0) ((ViewGroup) tiles.getChildAt(0)).getChildAt(0).requestFocus();
+        save(current());
+        shown = state(current()); // already showing this order, so don't rebuild it next time
     }
 
     /** Follows the TV's uptime, so the background doesn't jump when you come back to it. */
@@ -330,13 +468,21 @@ public final class HomeActivity extends Activity {
     // ---- All apps and inputs ----
 
     private void showApps() {
+        showOverlay("All apps", "Hold OK on an app to put it on your home screen",
+                appGrid(new HashSet<>(), t -> t.setOnLongClickListener(v -> {
+                    startPlacing(t);
+                    return true;
+                })));
+    }
+
+    private LinearLayout appGrid(Set<String> skip, Consumer<Tile> setup) {
         PackageManager pm = getPackageManager();
         List<ResolveInfo> found = pm.queryIntentActivities(new Intent(Intent.ACTION_MAIN)
                 .addCategory(Intent.CATEGORY_LEANBACK_LAUNCHER), 0);
         Collections.sort(found, new ResolveInfo.DisplayNameComparator(pm));
         LinearLayout list = column();
         LinearLayout row = null;
-        Set<String> seen = new HashSet<>();
+        Set<String> seen = new HashSet<>(skip);
         seen.add(getPackageName());
         int n = 0;
         for (ResolveInfo r : found) {
@@ -348,9 +494,11 @@ public final class HomeActivity extends Activity {
                 row.setClipToPadding(false);
                 list.addView(row);
             }
-            row.addView(tile(pkg, r.loadLabel(pm).toString(), 148, n++ % 5 > 0));
+            Tile t = tile(pkg, r.loadLabel(pm).toString(), 148, n++ % 5 > 0);
+            setup.accept(t);
+            row.addView(t);
         }
-        showOverlay("All apps", list);
+        return list;
     }
 
     private void showInputs() {
@@ -375,7 +523,7 @@ public final class HomeActivity extends Activity {
         }
         list.addView(line("Live TV", true, () -> open(this,
                 new Intent(Intent.ACTION_VIEW, TvContract.Channels.CONTENT_URI))));
-        showOverlay("Inputs", list);
+        showOverlay("Inputs", null, list);
     }
 
     private String name(TvInputInfo i) {
@@ -384,7 +532,7 @@ public final class HomeActivity extends Activity {
         return s == null ? i.getId() : s.toString();
     }
 
-    private void showOverlay(String title, LinearLayout content) {
+    private void showOverlay(String title, String note, LinearLayout content) {
         returnFocus = getCurrentFocus();
         LinearLayout page = column();
         page.setPadding(px(70), px(40), px(70), px(30));
@@ -393,8 +541,16 @@ public final class HomeActivity extends Activity {
         heading.setTextColor(Color.WHITE);
         heading.setTextSize(28);
         heading.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
-        heading.setPadding(0, 0, 0, px(20));
+        heading.setPadding(0, 0, 0, note == null ? px(20) : px(2));
         page.addView(heading);
+        if (note != null) {
+            TextView small = new TextView(this);
+            small.setText(note);
+            small.setTextColor(0xB3FFFFFF);
+            small.setTextSize(14);
+            small.setPadding(0, 0, 0, px(20));
+            page.addView(small);
+        }
         page.addView(content);
 
         ScrollView scroll = new ScrollView(this);

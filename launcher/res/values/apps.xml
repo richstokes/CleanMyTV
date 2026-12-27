@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <!-- Home screen apps: package|name. Four per row. Moving them on the TV overrides this order.
-         Edit this, then run ./install-launcher.sh -->
+    <!-- Starting set of home screen apps: package|name, up to eight. Ones that aren't installed
+         are hidden. Once anything is changed on the TV, its own list is used instead. -->
     <string-array name="apps">
         <item>com.netflix.ninja|Netflix</item>
         <item>com.apple.atve.sony.appletv|Apple TV</item>

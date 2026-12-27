@@ -41,13 +41,14 @@ README.md covers what the scripts do and how to run them. This is what it doesn'
 - The version is a hash of the source, which is how the installer knows whether to rebuild
 - `HomeService` handles the remote's Home and Settings buttons. It also redirects Home on TVs where Google's launcher has to stay on
 - `HomeService` ignores Google's launcher for 10 seconds after an app is opened. Its events can arrive late and used to pull people back out of apps
-- Tile order set on the TV is saved there and wins over the order in `apps.xml`. New apps go last
+- `apps.xml` is only the starting set. Once tiles are changed on the TV, the saved list there wins, so editing the file does nothing on this TV. `--remove` then a fresh install resets it
+- The user arranges their own tiles. Take a screenshot before testing and put the order back after
 
 Testing gotchas:
 
 - Start the screensaver with `adb shell am start -n com.android.systemui/.Somnambulator`, stop it with `adb shell input keyevent KEYCODE_WAKEUP`
 - `adb shell input keyevent` skips the service's key handling. Only the real remote tests the Home and Settings buttons, so ask the user
-- Hold OK with `adb shell input keyevent --longpress KEYCODE_DPAD_CENTER`
+- Hold OK with `adb shell input keyevent --longpress KEYCODE_DPAD_CENTER`. It only just lasts long enough and sometimes counts as a normal press
 - `am force-stop` on the launcher makes Android turn `HomeService` off. Run `install-launcher.sh` afterwards to turn it back on
 - Don't use `mCurrentFocus` from `dumpsys window`. After an app hangs it also prints a stale copy. Use `ResumedActivity` as above
 - `uiautomator` suspends accessibility services while it runs, so `HomeService` won't respond

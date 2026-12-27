@@ -44,13 +44,13 @@ All of them except `snapshot.sh` take `-n` for a dry run.
 ./install-launcher.sh --remove   # back to Google's home screen and your old screensaver
 ```
 
-Eight apps, a clock, and buttons for inputs, all apps and settings. The background moves slowly and changes color with the time of day. It has no network access, and uses each app's own artwork from the TV.
+Up to eight apps, a clock, and buttons for inputs, all apps and settings. The background moves slowly and changes color with the time of day. It has no network access, and uses each app's own artwork from the TV.
 
 The screensaver is a dim version of the same background with a drifting clock. Everything moves slowly so nothing burns in. It starts after whatever idle time the TV is already set to.
 
-To move an app, hold OK on it, use the arrows, then press OK to save or Back to cancel.
+Hold OK on an app to move, replace or remove it. With fewer than eight there's a + tile for adding one. Holding OK in the all apps list puts that app on a tile you choose.
 
-To change which apps are there, edit `launcher/res/values/apps.xml` and re-run the installer. It only rebuilds and reinstalls when something changed.
+It starts with the apps in `launcher/res/values/apps.xml`, minus any the TV doesn't have. Once you change something on the TV, its own list is used and that file is ignored.
 
 Building needs a JDK (17+) and the Android SDK, but not Gradle: `sdkmanager "build-tools;35.0.1" "platforms;android-35"`
 

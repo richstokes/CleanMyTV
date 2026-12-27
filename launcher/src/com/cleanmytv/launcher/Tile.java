@@ -23,7 +23,7 @@ import android.widget.TextView;
 /** One app: its banner art, with its name underneath while focused. */
 final class Tile extends LinearLayout {
     final String pkg;
-    private final String name;
+    final String name;
     private final float dp;
     private final FrameLayout card;
     private final TextView label;
@@ -66,12 +66,14 @@ final class Tile extends LinearLayout {
         lp.topMargin = (int) (11 * dp);
         addView(label, lp);
 
-        final Intent launch = c.getPackageManager().getLeanbackLaunchIntentForPackage(pkg);
-        setOnClickListener(v -> HomeActivity.open(c, launch != null ? launch
-                : new Intent(Intent.ACTION_VIEW,
-                        android.net.Uri.parse("market://details?id=" + pkg))));
+        setOnClickListener(v -> launch());
 
         setOnFocusChangeListener((v, on) -> highlight(on));
+    }
+
+    void launch() {
+        HomeActivity.open(getContext(),
+                getContext().getPackageManager().getLeanbackLaunchIntentForPackage(pkg));
     }
 
     /** Picked up, so the arrows move it. */
@@ -99,11 +101,11 @@ final class Tile extends LinearLayout {
             card.addView(art, new FrameLayout.LayoutParams(-1, -1));
             return;
         }
-        // Not installed, or no banner: show the name instead
+        // No banner: show the name instead, or a plus on the tile for adding apps
         TextView text = new TextView(c);
-        text.setText(name);
+        text.setText(pkg.isEmpty() ? "+" : name);
         text.setTextColor(Color.WHITE);
-        text.setTextSize(18);
+        text.setTextSize(pkg.isEmpty() ? 36 : 18);
         text.setGravity(Gravity.CENTER);
         card.addView(text, new FrameLayout.LayoutParams(-1, -1));
     }
