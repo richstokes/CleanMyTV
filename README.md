@@ -48,7 +48,7 @@ Up to eight apps, a clock, and buttons for inputs, all apps and settings. The ba
 
 The screensaver is a dim version of the same background with a drifting clock. Everything moves slowly so nothing burns in. It starts after whatever idle time the TV is already set to.
 
-Hold OK on an app to move, replace or remove it. With fewer than eight there's a + tile for adding one. Holding OK in the all apps list puts that app on a tile you choose.
+Hold OK on an app to move, replace or remove it. With fewer than eight there's a + tile for adding one. Hold OK in the all apps list to put an app on the home screen, take it off or uninstall it.
 
 It starts with the apps in `launcher/res/values/apps.xml`, minus any the TV doesn't have. Once you change something on the TV, its own list is used and that file is ignored.
 

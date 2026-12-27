@@ -4,6 +4,7 @@ import android.app.Activity;
 import android.content.Context;
 import android.content.Intent;
 import android.content.SharedPreferences;
+import android.content.pm.ApplicationInfo;
 import android.content.pm.PackageInfo;
 import android.content.pm.PackageManager;
 import android.content.pm.ResolveInfo;
@@ -15,6 +16,7 @@ import android.graphics.drawable.StateListDrawable;
 import android.media.tv.TvContract;
 import android.media.tv.TvInputInfo;
 import android.media.tv.TvInputManager;
+import android.net.Uri;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
@@ -44,6 +46,7 @@ import java.util.function.Consumer;
 public final class HomeActivity extends Activity {
     private static final int PER_ROW = 4;
     private static final int MAX_TILES = 2 * PER_ROW;
+    private static final int UNINSTALL = 1;
     private static final float SKY_ZOOM = 1.25f;
 
     private final Handler handler = new Handler(Looper.getMainLooper());
@@ -54,8 +57,9 @@ public final class HomeActivity extends Activity {
     private ImageView sky;
     private LinearLayout tiles;
     private LinearLayout bar;
-    private View overlay;
-    private View returnFocus;
+    // Pages on top of the home screen, and what had focus before each one opened
+    private final List<View> overlays = new ArrayList<>();
+    private final List<View> returnFocus = new ArrayList<>();
     private String shown = "";
     private final List<Tile> home = new ArrayList<>();
     private Tile plus; // null when the home screen is full
@@ -141,7 +145,7 @@ public final class HomeActivity extends Activity {
         super.onNewIntent(intent);
         drop(true);
         stopPlacing();
-        closeOverlay();
+        closeOverlays();
         focus(0);
     }
 
@@ -204,7 +208,7 @@ public final class HomeActivity extends Activity {
             }
             ((ViewGroup) tiles.getChildAt(i / PER_ROW)).addView(t);
         }
-        focus(0);
+        if (overlays.isEmpty()) focus(0);
     }
 
     /** Packages to show: the ones chosen on the TV or, until then, those in apps.xml. */
@@ -284,13 +288,57 @@ public final class HomeActivity extends Activity {
         list.addView(line("Remove from home screen", true, () -> {
             closeOverlay();
             int at = home.indexOf(t);
-            List<String> apps = current();
-            apps.remove(at);
-            save(apps);
-            showTiles();
-            focus(Math.min(at, Math.max(0, apps.size() - 1)));
+            remove(t.pkg);
+            focus(Math.min(at, Math.max(0, home.size() - 1)));
         }));
         showOverlay(t.name, null, list);
+    }
+
+    private void remove(String pkg) {
+        List<String> apps = current();
+        apps.remove(pkg);
+        save(apps);
+        showTiles();
+    }
+
+    /** Hold OK in the all apps list. */
+    private void showAppMenu(Tile app) {
+        LinearLayout list = column();
+        if (current().contains(app.pkg)) {
+            list.addView(line("Remove from home screen", true, () -> {
+                remove(app.pkg);
+                closeOverlay();
+                Toast.makeText(this, app.name + " is off your home screen", Toast.LENGTH_SHORT).show();
+            }));
+        } else {
+            list.addView(line("Add to home screen", true, () -> startPlacing(app)));
+        }
+        boolean builtIn = builtIn(app.pkg);
+        if (!builtIn) list.addView(line("Uninstall", true, () -> {
+            closeOverlay();
+            // Android asks for confirmation
+            startActivityForResult(new Intent(Intent.ACTION_UNINSTALL_PACKAGE,
+                    Uri.parse("package:" + app.pkg)).putExtra(Intent.EXTRA_RETURN_RESULT, true), UNINSTALL);
+        }));
+        showOverlay(app.name, builtIn ? "Came with the TV, so it can't be uninstalled" : null, list);
+    }
+
+    private boolean builtIn(String pkg) {
+        try {
+            return (getPackageManager().getApplicationInfo(pkg, 0).flags & ApplicationInfo.FLAG_SYSTEM) != 0;
+        } catch (PackageManager.NameNotFoundException e) {
+            return true;
+        }
+    }
+
+    @Override
+    protected void onActivityResult(int request, int result, Intent data) {
+        super.onActivityResult(request, result, data);
+        if (request != UNINSTALL || result != RESULT_OK || overlays.isEmpty()) return;
+        // Reopen the list without the app that's gone
+        closeOverlays();
+        showTiles();
+        showApps();
     }
 
     /** Choose an app for a slot, from the ones that aren't on the home screen yet. */
@@ -308,11 +356,7 @@ public final class HomeActivity extends Activity {
 
     /** Back to the home screen to choose which tile this app goes on. */
     private void startPlacing(Tile app) {
-        if (current().contains(app.pkg)) {
-            Toast.makeText(this, app.name + " is already on your home screen", Toast.LENGTH_SHORT).show();
-            return;
-        }
-        closeOverlay();
+        closeOverlays();
         placing = app.pkg;
         hint.setText("Choose a tile for " + app.name + ". Back cancels");
         hint.setVisibility(View.VISIBLE);
@@ -468,9 +512,9 @@ public final class HomeActivity extends Activity {
     // ---- All apps and inputs ----
 
     private void showApps() {
-        showOverlay("All apps", "Hold OK on an app to put it on your home screen",
+        showOverlay("All apps", "Hold OK on an app for options",
                 appGrid(new HashSet<>(), t -> t.setOnLongClickListener(v -> {
-                    startPlacing(t);
+                    showAppMenu(t);
                     return true;
                 })));
     }
@@ -533,7 +577,7 @@ public final class HomeActivity extends Activity {
     }
 
     private void showOverlay(String title, String note, LinearLayout content) {
-        returnFocus = getCurrentFocus();
+        returnFocus.add(getCurrentFocus());
         LinearLayout page = column();
         page.setPadding(px(70), px(40), px(70), px(30));
         TextView heading = new TextView(this);
@@ -559,23 +603,37 @@ public final class HomeActivity extends Activity {
         scroll.setClipChildren(false);
         scroll.setFocusable(false);
         scroll.addView(page);
-        overlay = scroll;
-        // Keep focus inside the overlay
-        tiles.setVisibility(View.INVISIBLE);
-        bar.setVisibility(View.INVISIBLE);
-        root.addView(overlay, new FrameLayout.LayoutParams(-1, -1));
-        overlay.setAlpha(0);
-        overlay.animate().alpha(1).setDuration(160);
+        // Hide what's underneath, which keeps focus inside this page
+        setUnderneath(View.INVISIBLE);
+        overlays.add(scroll);
+        root.addView(scroll, new FrameLayout.LayoutParams(-1, -1));
+        scroll.setAlpha(0);
+        scroll.animate().alpha(1).setDuration(160);
         content.requestFocus();
     }
 
+    /** Close the top page and go back to whatever opened it. */
     private void closeOverlay() {
-        if (overlay == null) return;
-        tiles.setVisibility(View.VISIBLE);
-        bar.setVisibility(View.VISIBLE);
-        if (returnFocus != null) returnFocus.requestFocus();
-        root.removeView(overlay);
-        overlay = null;
+        if (overlays.isEmpty()) return;
+        View top = overlays.remove(overlays.size() - 1);
+        View focus = returnFocus.remove(returnFocus.size() - 1);
+        setUnderneath(View.VISIBLE);
+        if (focus != null && focus.isAttachedToWindow()) focus.requestFocus();
+        else if (overlays.isEmpty()) focus(0);
+        root.removeView(top);
+    }
+
+    private void closeOverlays() {
+        while (!overlays.isEmpty()) closeOverlay();
+    }
+
+    private void setUnderneath(int visibility) {
+        if (!overlays.isEmpty()) {
+            overlays.get(overlays.size() - 1).setVisibility(visibility);
+            return;
+        }
+        tiles.setVisibility(visibility);
+        bar.setVisibility(visibility);
     }
 
     // ---- Small views ----
