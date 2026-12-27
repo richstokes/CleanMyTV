@@ -24,7 +24,7 @@ run() {
   "$ROOT/scripts/disable-group.sh" $DEFAULT_GROUPS || return 1
   settings || return 1
   "$ROOT/scripts/clear-caches.sh" || return 1
-  # Nice to have, and they need a download, so a failure here doesn't matter
-  "$ROOT/scripts/install-tools.sh" || log "warning: couldn't install htop and/or curl, carrying on"
+  # Nice to have, and it needs a download, so a failure here doesn't matter
+  "$ROOT/scripts/install-htop.sh" || log "warning: couldn't install htop, carrying on without it"
 }
 with_snapshots clean run

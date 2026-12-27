@@ -35,7 +35,7 @@ run() {
     done < "$STATE/settings.tsv"
   fi
   if [ -z "$only" ]; then
-    "$ROOT/scripts/install-tools.sh" --remove || log "warning: couldn't remove htop and/or curl"
+    "$ROOT/scripts/install-htop.sh" --remove || log "warning: couldn't remove htop"
   fi
   [ -z "$only" ] || [ "$matched" = 1 ] || die "$only was not changed by these scripts"
   [ "$failed" -eq 0 ]
