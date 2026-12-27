@@ -29,11 +29,10 @@ Reboot the TV afterwards with `adb reboot`.
 
 | Script | What it does |
 |---|---|
-| `clean.sh` | Runs the next four, except the `optional` group |
+| `clean.sh` | Runs the next three, except the `optional` group, then installs htop |
 | `scripts/disable-group.sh <group>...` | Disable one or more groups from `packages/` |
 | `scripts/settings.sh` | Turn off background Wi-Fi scanning, and halve animation times so menus feel quicker |
 | `scripts/clear-caches.sh` | Clear all app caches. Logins and settings are kept |
-| `scripts/install-htop.sh` | Put htop on the TV, from Termux. If it fails, `clean.sh` warns and carries on. `--remove` takes it off. Run it with `adb shell -t /data/local/tmp/htop` |
 | `scripts/snapshot.sh` | Record the TV's state without changing it |
 | `restore.sh [name]` | Undo everything, or just one package or setting |
 
