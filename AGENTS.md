@@ -1,0 +1,52 @@
+# Notes for agents
+
+README.md covers what the scripts do and how to run them. This is what it doesn't say.
+
+## Workflow
+
+- Commit and push straight to `main` as you go. No branches or PRs
+- The repo is public. Never commit the TV's IP, serial, Wi-Fi name, account names, `.env`, `state/`, `snapshots/` or `launcher/signing.keystore`
+- When you change how the launcher looks, replace `docs/launcher.png` (command below) and check it shows nothing personal
+- Keep scripts idempotent, reversible and compatible with macOS bash 3.2
+- Don't delete `state/`. `restore.sh` depends on it
+
+## Connecting
+
+- `adb` comes from Homebrew. The TV's address is in `.env` (gitignored) as `TV_HOST`, port 5555
+- `. ./.env && adb connect "$TV_HOST:5555"`, then use `adb -s "$TV_HOST:5555" ...`
+- If it won't connect, USB debugging is probably off. Ask the user to turn it on in Settings > System > Developer options, and accept the prompt on the TV
+- Someone may be watching. Check what's open before sending keys or rebooting: `adb shell dumpsys activity activities | grep '^  ResumedActivity'`
+
+## The TV
+
+- Sony BRAVIA 4K VH21 (US), Google TV on Android 12 (API 31), 32-bit ARM, 3 GB RAM
+- `/data` is only 4 GB and was 99% full before the cleanup
+- UI is 1920x1080 at 320 dpi, so 960x540 dp
+- There's a second Android user (10), so package changes loop over all users
+- `com.android.statementservice` crashes after boot. It did before we touched anything
+
+## Don't break these
+
+- Don't disable `com.google.android.tungsten.setupwraith`. It owns a saved Wi-Fi network, so you could lose Wi-Fi and adb
+- Don't disable Google's launcher (`com.google.android.apps.tv.launcherx`). Home then goes to setupwraith's recovery screen, not ours. `set-home-activity` is ignored too. Hence `HomeService`
+- Disabling `com.sony.dtv.launcherxcustomizer` doesn't remove the Sony tab from Google's home screen. Already tried
+- `com.sony.dtv.sensingfusionservice` is started by Sony's core system service, so it stays
+
+## Launcher
+
+- Plain Java in `launcher/`, no Gradle or libraries. Built with JDK 17 and the SDK in `~/Library/Android/sdk`
+- The version is a hash of the source, which is how the installer knows whether to rebuild
+- `HomeService` ignores Google's launcher for 10 seconds after an app is opened. Its events can arrive late and used to pull people back out of apps
+
+Testing gotchas:
+
+- `adb shell input keyevent KEYCODE_HOME` skips the service's key handling and lands on Google's launcher first. Only the real remote tests the Home button, so ask the user
+- Don't use `mCurrentFocus` from `dumpsys window`. After an app hangs it also prints a stale copy. Use `ResumedActivity` as above
+- `uiautomator` suspends accessibility services while it runs, so `HomeService` won't respond
+- Wait a minute or so after a reboot. The TV is slow and apps can look like they didn't open
+
+Screenshot, with the launcher on screen:
+
+```bash
+. ./.env && adb -s "$TV_HOST:5555" exec-out screencap -p > docs/launcher.png && sips -Z 1280 docs/launcher.png
+```

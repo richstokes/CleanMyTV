@@ -4,6 +4,8 @@ Scripts to strip tracking, promos and junk background services from a Sony Bravi
 
 There's also a small ad-free home screen to replace Google's.
 
+![The home screen: eight app tiles in two rows, with a clock and three small buttons](docs/launcher.png)
+
 Built for and tested on one TV: a BRAVIA 4K VH21 (US) on Android 12. Other Bravias share a lot of these packages, but do a dry run and read the lists first.
 
 ## Setup
