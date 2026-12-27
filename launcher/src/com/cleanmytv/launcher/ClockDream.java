@@ -11,7 +11,7 @@ import android.widget.FrameLayout;
 import android.widget.LinearLayout;
 import android.widget.TextClock;
 
-/** Screensaver: a dim version of the home screen's ribbons with a drifting clock. */
+/** Screensaver: a dim version of the home screen's background with a drifting clock. */
 public final class ClockDream extends DreamService {
     private static final float LIGHT = 0.38f;
     private static final long STEP_MS = 50;
@@ -19,7 +19,7 @@ public final class ClockDream extends DreamService {
     private final Handler handler = new Handler(Looper.getMainLooper());
     private final Runnable step = this::drift;
     private FrameLayout root;
-    private Ribbons sky;
+    private Backdrop sky;
     private View clock;
     private long started;
 
@@ -31,9 +31,9 @@ public final class ClockDream extends DreamService {
 
         root = new FrameLayout(this);
         root.setBackgroundColor(0xFF000000);
-        sky = new Ribbons(this, LIGHT);
+        sky = new Backdrop(this, LIGHT);
         root.addView(sky, new FrameLayout.LayoutParams(-1, -1));
-        // The ribbons are on a surface behind this window. Android only keeps the parts of the
+        // The backdrop is on a surface behind this window. Android only keeps the parts of the
         // window that hold a view, worked out before the clock moves, so the clock got cut off.
         // A view over everything keeps the whole window.
         root.addView(new View(this), new FrameLayout.LayoutParams(-1, -1));

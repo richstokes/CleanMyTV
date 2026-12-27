@@ -6,6 +6,12 @@ There's also a clean ad-free home screen and screensaver to replace Google's.
 
 ![The home screen: eight app tiles in two rows, with a clock and three small buttons](docs/launcher.png)
 
+<p>
+  <img src="docs/launcher-glow.png" width="32%" alt="The same home screen with the Glow background: soft pools of color">
+  <img src="docs/launcher-contours.png" width="32%" alt="With the Contours background: thin contour lines">
+  <img src="docs/launcher-horizon.png" width="32%" alt="With the Horizon background: hills under a sun">
+</p>
+
 Built for and tested on one TV: a BRAVIA 4K VH21 (US) on Android 12. Other Bravias share a lot of these packages, but do a dry run and read the lists first.
 
 ## Setup
@@ -44,9 +50,11 @@ All of them except `snapshot.sh` take `-n` for a dry run.
 ./install-launcher.sh --remove   # back to Google's home screen and your old screensaver
 ```
 
-Up to eight apps, the time and date, and buttons for inputs, all apps and settings. The background is two ribbons of light that ripple slowly and change color with the time of day. It has no network access, and uses each app's own artwork from the TV.
+Up to eight apps, the time and date, and buttons for inputs, all apps and settings. It has no network access, and uses each app's own artwork from the TV.
 
-The screensaver is a dim version of the same background with a drifting clock. Everything moves slowly so nothing burns in. It starts after whatever idle time the TV is already set to.
+There are four moving backgrounds, and all of them change color with the time of day: Ribbons (two bands of light that ripple), Glow (soft pools of color that drift and merge), Contours (the contour lines of a slowly shifting landscape) and Horizon (hills under a sun or moon that follows the clock). Hold Home on the remote for the launcher's options and pick one. Holding OK on the settings button opens the same options.
+
+The screensaver is a dim version of whichever background you picked, with a drifting clock. Everything moves slowly so nothing burns in. It starts after whatever idle time the TV is already set to.
 
 Hold OK on an app to move, replace or remove it. With fewer than eight there's a + tile for adding one. Hold OK in the all apps list to put an app on the home screen, take it off or uninstall it.
 

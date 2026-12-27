@@ -42,16 +42,22 @@ public final class HomeActivity extends Activity {
     private static final int PER_ROW = 4;
     private static final int MAX_TILES = 2 * PER_ROW;
     private static final int UNINSTALL = 1;
+    private static final int SOLID = 0xE60A0C16, SEE_THROUGH = 0x400A0C16;
+    /** Sent by HomeService when Home is held. */
+    static final String OPTIONS = "com.cleanmytv.launcher.OPTIONS";
 
     private float dp;
     private FrameLayout root;
-    private Ribbons sky;
+    private Backdrop sky;
     private LinearLayout tiles;
     private LinearLayout bar;
     private LinearLayout clock;
     // Pages on top of the home screen, and what had focus before each one opened
     private final List<View> overlays = new ArrayList<>();
     private final List<View> returnFocus = new ArrayList<>();
+    private final List<Runnable> onClose = new ArrayList<>(); // may hold nulls
+    private boolean resumed;
+    private boolean wantOptions; // asked for before the screen was ready
     private String shown = "";
     private final List<Tile> home = new ArrayList<>();
     private Tile plus; // null when the home screen is full
@@ -71,10 +77,10 @@ public final class HomeActivity extends Activity {
         root.setClipChildren(false);
         setContentView(root);
 
-        sky = new Ribbons(this, 1);
+        sky = new Backdrop(this, 1);
         root.addView(sky, new FrameLayout.LayoutParams(-1, -1));
 
-        // Darkens the backdrop, most of all behind the tiles. Covering the ribbons' surface also
+        // Darkens the backdrop, most of all behind the tiles. Covering the backdrop's surface also
         // stops Android cutting off views that move over it (see ClockDream)
         View scrim = new View(this);
         scrim.setBackground(new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
@@ -92,8 +98,13 @@ public final class HomeActivity extends Activity {
         LinearLayout buttons = new LinearLayout(this);
         buttons.addView(button(R.drawable.ic_inputs, "Inputs", this::showInputs));
         buttons.addView(button(R.drawable.ic_apps, "All apps", this::showApps));
-        buttons.addView(button(R.drawable.ic_settings, "Settings",
-                () -> open(this, new Intent(Settings.ACTION_SETTINGS))));
+        View settings = button(R.drawable.ic_settings, "Settings",
+                () -> open(this, new Intent(Settings.ACTION_SETTINGS)));
+        settings.setOnLongClickListener(v -> {
+            showOptions();
+            return true;
+        });
+        buttons.addView(settings);
         bar.addView(buttons);
         lp = new FrameLayout.LayoutParams(-2, -2, Gravity.TOP | Gravity.END);
         lp.topMargin = px(30);
@@ -130,24 +141,30 @@ public final class HomeActivity extends Activity {
         lp.topMargin = px(34);
         lp.leftMargin = px(70);
         root.addView(hint, lp);
+
+        wantOptions = OPTIONS.equals(getIntent().getAction());
     }
 
     @Override
     protected void onResume() {
         super.onResume();
+        resumed = true;
         showTiles();
         sky.onResume();
+        if (wantOptions) showOptions();
+        wantOptions = false;
     }
 
     @Override
     protected void onPause() {
         super.onPause();
+        resumed = false;
         drop(true);
         stopPlacing();
         sky.onPause(); // nothing is drawn while an app is open
     }
 
-    /** Home pressed while already here: back to the start. */
+    /** Home pressed while already here: back to the start. Held: the options. */
     @Override
     protected void onNewIntent(Intent intent) {
         super.onNewIntent(intent);
@@ -155,6 +172,9 @@ public final class HomeActivity extends Activity {
         stopPlacing();
         closeOverlays();
         focus(0);
+        if (!OPTIONS.equals(intent.getAction())) return;
+        if (resumed) showOptions();
+        else wantOptions = true;
     }
 
     @Override
@@ -506,6 +526,42 @@ public final class HomeActivity extends Activity {
         shown = state(current()); // already showing this order, so don't rebuild it next time
     }
 
+    // ---- Options ----
+
+    /** Hold Home, or hold OK on the settings button. */
+    private void showOptions() {
+        drop(true);
+        stopPlacing();
+        closeOverlays();
+        LinearLayout list = column();
+        list.addView(line("Background: " + Backdrop.NAMES[Backdrop.saved(this)], true, this::showBackdrops));
+        list.addView(line("TV settings", true, () -> open(this, new Intent(Settings.ACTION_SETTINGS))));
+        showOverlay("Launcher options", null, list);
+    }
+
+    /** Each background shows behind the list as you move over it. */
+    private void showBackdrops() {
+        int saved = Backdrop.saved(this);
+        LinearLayout list = column();
+        for (int i = 0; i < Backdrop.NAMES.length; i++) {
+            int style = i;
+            View v = line(Backdrop.NAMES[i], true, () -> {
+                Backdrop.save(this, style);
+                closeOverlays();
+            });
+            View.OnFocusChangeListener colors = v.getOnFocusChangeListener();
+            v.setOnFocusChangeListener((x, on) -> {
+                colors.onFocusChange(x, on);
+                if (on) sky.show(style);
+            });
+            list.addView(v);
+        }
+        // Back, or Home, puts the saved one on again
+        showOverlay("Background", "OK keeps the one you're on. Back cancels", list, SEE_THROUGH,
+                () -> sky.show(Backdrop.saved(this)));
+        list.getChildAt(saved).requestFocus();
+    }
+
     // ---- All apps and inputs ----
 
     private void showApps() {
@@ -574,7 +630,13 @@ public final class HomeActivity extends Activity {
     }
 
     private void showOverlay(String title, String note, LinearLayout content) {
+        showOverlay(title, note, content, SOLID, null);
+    }
+
+    /** A page over the home screen. closed, if given, runs however the page goes away. */
+    private void showOverlay(String title, String note, LinearLayout content, int shade, Runnable closed) {
         returnFocus.add(getCurrentFocus());
+        onClose.add(closed);
         LinearLayout page = column();
         page.setPadding(px(70), px(40), px(70), px(30));
         TextView heading = new TextView(this);
@@ -595,7 +657,7 @@ public final class HomeActivity extends Activity {
         page.addView(content);
 
         ScrollView scroll = new ScrollView(this);
-        scroll.setBackgroundColor(0xE60A0C16);
+        scroll.setBackgroundColor(shade);
         scroll.setVerticalScrollBarEnabled(false);
         scroll.setClipChildren(false);
         scroll.setFocusable(false);
@@ -614,6 +676,8 @@ public final class HomeActivity extends Activity {
         if (overlays.isEmpty()) return;
         View top = overlays.remove(overlays.size() - 1);
         View focus = returnFocus.remove(returnFocus.size() - 1);
+        Runnable closed = onClose.remove(onClose.size() - 1);
+        if (closed != null) closed.run();
         setUnderneath(View.VISIBLE);
         if (focus != null && focus.isAttachedToWindow()) focus.requestFocus();
         else if (overlays.isEmpty()) focus(0);

@@ -1,6 +1,6 @@
 package com.cleanmytv.launcher;
 
-/** The backdrop's colors, which follow the time of day. {@link Ribbons} does the drawing. */
+/** The backdrop's colors, which follow the time of day. {@link Backdrop} does the drawing. */
 final class Sky {
     // hour, base, main ribbon, second ribbon, bright edge
     private static final int[][] KEYS = {
