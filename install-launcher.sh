@@ -48,7 +48,9 @@ put_apk() {
 }
 
 install() {
-  local want others
+  local want others at_home=0
+  # Updating closes the launcher and reveals the last app used, so look first
+  if on_screen | grep -qE "$APP/|launcherx/|com.android.tv.settings/"; then at_home=1; fi
   want="$("$ROOT/launcher/version.sh")"
   if [ "$(installed_version)" = "$want" ]; then
     log "ok  launcher $want is already installed"
@@ -75,7 +77,7 @@ install() {
 
   # The real check: ask for Google's home screen and see whether ours takes over.
   # Skipped if someone may be watching something.
-  if on_screen | grep -qE "$APP/|launcherx/|com.android.tv.settings/"; then
+  if [ "$at_home" = 1 ]; then
     wait_for home_works || die "Home still goes somewhere else"
     log "ok  Home opens the launcher"
   else
