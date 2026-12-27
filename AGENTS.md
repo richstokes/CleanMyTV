@@ -23,7 +23,7 @@ README.md covers what the scripts do and how to run them. This is what it doesn'
 - `/data` is only 4 GB and was 99% full before the cleanup
 - UI is 1920x1080 at 320 dpi, so 960x540 dp
 - There's a second Android user (10), so package changes loop over all users
-- No root. Extra command line tools can go in `/data/local/tmp`, like htop does
+- No root. Extra command line tools go in `/data/local/tmp`. `scripts/install-tools.sh` puts htop and curl there, and `clean.sh` runs it
 - Load average sits around 40 even when the CPU is mostly idle. Go by CPU use
 - `com.android.statementservice` crashes after boot. It did before we touched anything
 
