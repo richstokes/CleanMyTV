@@ -60,7 +60,7 @@ Google's launcher claims Home at a priority normal apps can't match, and Google'
 - With both left on, the launcher still works. You may see Google's screen for a moment at boot, and it doesn't save any RAM
 - Google's launcher also handled the remote's Settings button, so an accessibility service in the app does that now, along with Home. It ignores other buttons and can't read the screen
 - Holding Home no longer opens Google's quick settings
-- Some people report casting stops working with the setup app off. Check it if you use it
+- Casting and the remote's buttons still work on the TV this was built for. Some people report casting stops working with the setup app off, so check it on yours
 - `launcher/signing.keystore` is created on first build and gitignored. If you lose it the installer just replaces the app, which holds no data
 
 `restore.sh` doesn't touch the launcher. Use `--remove`.
