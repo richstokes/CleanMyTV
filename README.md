@@ -29,9 +29,8 @@ Reboot the TV afterwards with `adb reboot`.
 
 | Script | What it does |
 |---|---|
-| `clean.sh` | Runs the next three, except the `optional` group, then installs htop |
+| `clean.sh` | The whole cleanup: runs the next two (minus the `optional` group), turns off background Wi-Fi scanning, halves animation times so menus feel quicker, and installs htop |
 | `scripts/disable-group.sh <group>...` | Disable one or more groups from `packages/` |
-| `scripts/settings.sh` | Turn off background Wi-Fi scanning, and halve animation times so menus feel quicker |
 | `scripts/clear-caches.sh` | Clear all app caches. Logins and settings are kept |
 | `scripts/snapshot.sh` | Record the TV's state without changing it |
 | `restore.sh [name]` | Undo everything, or just one package or setting |
