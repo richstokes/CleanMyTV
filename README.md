@@ -48,7 +48,9 @@ Eight apps, a clock, and buttons for inputs, all apps and settings. The backgrou
 
 The screensaver is a dim version of the same background with a drifting clock. Everything moves slowly so nothing burns in. It starts after whatever idle time the TV is already set to.
 
-To change the apps or their order, edit `launcher/res/values/apps.xml` and re-run the installer. It only rebuilds and reinstalls when something changed.
+To move an app, hold OK on it, use the arrows, then press OK to save or Back to cancel.
+
+To change which apps are there, edit `launcher/res/values/apps.xml` and re-run the installer. It only rebuilds and reinstalls when something changed.
 
 Building needs a JDK (17+) and the Android SDK, but not Gradle: `sdkmanager "build-tools;35.0.1" "platforms;android-35"`
 

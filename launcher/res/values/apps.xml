@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <!-- Home screen apps, in order: package|name. Four per row.
+    <!-- Home screen apps: package|name. Four per row. Moving them on the TV overrides this order.
          Edit this, then run ./install-launcher.sh -->
     <string-array name="apps">
         <item>com.netflix.ninja|Netflix</item>

@@ -20,6 +20,7 @@ import android.os.Looper;
 import android.os.SystemClock;
 import android.provider.Settings;
 import android.view.Gravity;
+import android.view.KeyEvent;
 import android.view.View;
 import android.view.ViewGroup;
 import android.widget.FrameLayout;
@@ -31,6 +32,7 @@ import android.widget.TextView;
 import android.widget.Toast;
 
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Calendar;
 import java.util.Collections;
 import java.util.HashSet;
@@ -52,6 +54,11 @@ public final class HomeActivity extends Activity {
     private View overlay;
     private View returnFocus;
     private String shown = "";
+    private final List<Tile> home = new ArrayList<>();
+    // While a tile is being moved: the tile, the order to go back to, and where each slot is
+    private Tile moving;
+    private List<Tile> before;
+    private int[] slotX, slotY;
 
     @Override
     protected void onCreate(Bundle state) {
@@ -106,6 +113,7 @@ public final class HomeActivity extends Activity {
     @Override
     protected void onPause() {
         super.onPause();
+        drop(true);
         handler.removeCallbacks(skyTick);
         handler.removeCallbacks(driftTick);
     }
@@ -114,6 +122,7 @@ public final class HomeActivity extends Activity {
     @Override
     protected void onNewIntent(Intent intent) {
         super.onNewIntent(intent);
+        drop(true);
         closeOverlay();
         focusFirst();
     }
@@ -135,7 +144,7 @@ public final class HomeActivity extends Activity {
     // ---- Home ----
 
     private void showTiles() {
-        String[] apps = getResources().getStringArray(R.array.apps);
+        List<String> apps = apps();
         // Only rebuild when one of the apps was installed, updated or removed
         StringBuilder now = new StringBuilder();
         for (String app : apps) now.append(app).append(updated(app.split("\\|")[0]));
@@ -143,8 +152,9 @@ public final class HomeActivity extends Activity {
         shown = now.toString();
 
         tiles.removeAllViews();
+        home.clear();
         LinearLayout row = null;
-        for (int i = 0; i < apps.length; i++) {
+        for (int i = 0; i < apps.size(); i++) {
             if (i % PER_ROW == 0) {
                 row = new LinearLayout(this);
                 row.setClipChildren(false);
@@ -153,10 +163,136 @@ public final class HomeActivity extends Activity {
                 if (i > 0) lp.topMargin = px(12);
                 tiles.addView(row, lp);
             }
-            String[] app = apps[i].split("\\|");
-            row.addView(tile(app[0], app[1], 190, i % PER_ROW > 0));
+            String[] app = apps.get(i).split("\\|");
+            Tile t = tile(app[0], app[1], 190, i % PER_ROW > 0);
+            t.setOnLongClickListener(v -> {
+                lift(t);
+                return true;
+            });
+            home.add(t);
+            row.addView(t);
         }
         focusFirst();
+    }
+
+    /** The apps in apps.xml, in the order chosen on the TV. New ones go last. */
+    private List<String> apps() {
+        List<String> apps = new ArrayList<>(Arrays.asList(getResources().getStringArray(R.array.apps)));
+        List<String> order = Arrays.asList(
+                getPreferences(MODE_PRIVATE).getString("order", "").split(","));
+        Collections.sort(apps, (a, b) -> Integer.compare(rank(order, a), rank(order, b)));
+        return apps;
+    }
+
+    private static int rank(List<String> order, String app) {
+        int i = order.indexOf(app.split("\\|")[0]);
+        return i < 0 ? Integer.MAX_VALUE : i;
+    }
+
+    // ---- Moving tiles ----
+
+    private void lift(Tile t) {
+        moving = t;
+        before = new ArrayList<>(home);
+        slotX = new int[home.size()];
+        slotY = new int[home.size()];
+        for (int i = 0; i < home.size(); i++) {
+            slotX[i] = home.get(i).getLeft();
+            slotY[i] = ((View) home.get(i).getParent()).getTop();
+            if (home.get(i) != t) home.get(i).animate().alpha(0.4f).setDuration(150);
+        }
+        bar.animate().alpha(0.4f).setDuration(150);
+        t.setLifted(true);
+    }
+
+    @Override
+    public boolean dispatchKeyEvent(KeyEvent e) {
+        if (moving == null) return super.dispatchKeyEvent(e);
+        boolean down = e.getAction() == KeyEvent.ACTION_DOWN;
+        int at = home.indexOf(moving);
+        int col = at % PER_ROW;
+        switch (e.getKeyCode()) {
+            case KeyEvent.KEYCODE_DPAD_LEFT:
+                if (down && col > 0) swap(at, at - 1);
+                return true;
+            case KeyEvent.KEYCODE_DPAD_RIGHT:
+                if (down && col < PER_ROW - 1) swap(at, at + 1);
+                return true;
+            case KeyEvent.KEYCODE_DPAD_UP:
+                if (down) swap(at, at - PER_ROW);
+                return true;
+            case KeyEvent.KEYCODE_DPAD_DOWN:
+                if (down) swap(at, at + PER_ROW);
+                return true;
+            case KeyEvent.KEYCODE_BACK:
+                if (down) drop(false);
+                return true;
+            case KeyEvent.KEYCODE_DPAD_CENTER:
+            case KeyEvent.KEYCODE_ENTER:
+            case KeyEvent.KEYCODE_NUMPAD_ENTER:
+                // The press that picked the tile up is still repeating. Only a new one drops it,
+                // and the tile needs to see the first one let go.
+                if (!down) return super.dispatchKeyEvent(e);
+                if (e.getRepeatCount() == 0) drop(true);
+                return true;
+            default:
+                return super.dispatchKeyEvent(e);
+        }
+    }
+
+    private void swap(int a, int b) {
+        if (b < 0 || b >= home.size()) return;
+        List<Tile> next = new ArrayList<>(home);
+        Collections.swap(next, a, b);
+        arrange(next);
+    }
+
+    /** Put the tiles in a new order, sliding each one over from where it was. */
+    private void arrange(List<Tile> next) {
+        float[] x = new float[next.size()];
+        float[] y = new float[next.size()];
+        for (int i = 0; i < x.length; i++) {
+            Tile t = next.get(i);
+            int old = home.indexOf(t);
+            x[i] = slotX[old] + t.getTranslationX() - slotX[i];
+            y[i] = slotY[old] + t.getTranslationY() - slotY[i];
+        }
+        for (int r = 0; r < tiles.getChildCount(); r++) ((ViewGroup) tiles.getChildAt(r)).removeAllViews();
+        for (int i = 0; i < x.length; i++) {
+            Tile t = next.get(i);
+            ViewGroup row = (ViewGroup) tiles.getChildAt(i / PER_ROW);
+            ((LinearLayout.LayoutParams) t.getLayoutParams()).leftMargin = i % PER_ROW > 0 ? px(20) : 0;
+            row.addView(t);
+            // Keep the one being moved in front
+            t.setTranslationZ(t == moving ? 1 : 0);
+            if (t == moving) for (int r = 0; r < tiles.getChildCount(); r++) {
+                tiles.getChildAt(r).setTranslationZ(r == i / PER_ROW ? 1 : 0);
+            }
+            t.setTranslationX(x[i]);
+            t.setTranslationY(y[i]);
+            t.animate().translationX(0).translationY(0).setDuration(220);
+        }
+        home.clear();
+        home.addAll(next);
+        moving.requestFocus();
+    }
+
+    /** Finish moving. Either save the new order or go back to the old one. */
+    private void drop(boolean save) {
+        if (moving == null) return;
+        if (!save) arrange(before);
+        for (Tile t : home) t.animate().alpha(1).setDuration(150);
+        bar.animate().alpha(1).setDuration(150);
+        moving.setLifted(false);
+        moving = null;
+        if (!save) return;
+        StringBuilder order = new StringBuilder();
+        for (Tile t : home) order.append(t.pkg).append(',');
+        getPreferences(MODE_PRIVATE).edit().putString("order", order.toString()).apply();
+        // Already showing this order, so don't rebuild it next time
+        StringBuilder now = new StringBuilder();
+        for (String app : apps()) now.append(app).append(updated(app.split("\\|")[0]));
+        shown = now.toString();
     }
 
     private long updated(String pkg) {

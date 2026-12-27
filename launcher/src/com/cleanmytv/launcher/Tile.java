@@ -22,11 +22,18 @@ import android.widget.TextView;
 
 /** One app: its banner art, with its name underneath while focused. */
 final class Tile extends LinearLayout {
+    final String pkg;
+    private final String name;
+    private final float dp;
     private final FrameLayout card;
     private final TextView label;
+    private boolean lifted;
 
     Tile(Context c, String pkg, String name, int w, int h, float dp) {
         super(c);
+        this.pkg = pkg;
+        this.name = name;
+        this.dp = dp;
         setOrientation(VERTICAL);
         setClipChildren(false);
         setClipToPadding(false);
@@ -64,13 +71,23 @@ final class Tile extends LinearLayout {
                 : new Intent(Intent.ACTION_VIEW,
                         android.net.Uri.parse("market://details?id=" + pkg))));
 
-        setOnFocusChangeListener((v, on) -> {
-            card.animate().scaleX(on ? 1.11f : 1).scaleY(on ? 1.11f : 1)
-                    .translationZ(on ? 16 * dp : 0)
-                    .setDuration(on ? 190 : 150)
-                    .setInterpolator(new DecelerateInterpolator(1.6f));
-            label.animate().alpha(on ? 1 : 0).setDuration(150);
-        });
+        setOnFocusChangeListener((v, on) -> highlight(on));
+    }
+
+    /** Picked up, so the arrows move it. */
+    void setLifted(boolean on) {
+        lifted = on;
+        label.setText(on ? "Arrows move, OK saves" : name);
+        highlight(isFocused());
+    }
+
+    private void highlight(boolean on) {
+        float scale = !on ? 1 : lifted ? 1.2f : 1.11f;
+        card.animate().scaleX(scale).scaleY(scale)
+                .translationZ(on ? 16 * dp : 0)
+                .setDuration(on ? 190 : 150)
+                .setInterpolator(new DecelerateInterpolator(1.6f));
+        label.animate().alpha(on ? 1 : 0).translationY(on && lifted ? 6 * dp : 0).setDuration(150);
     }
 
     private void fill(Context c, String pkg, String name, int h) {
