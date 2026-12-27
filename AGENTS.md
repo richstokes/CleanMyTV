@@ -41,6 +41,8 @@ README.md covers what the scripts do and how to run them. This is what it doesn'
 - The version is a hash of the source, which is how the installer knows whether to rebuild
 - `HomeService` handles the remote's Home and Settings buttons. It also redirects Home on TVs where Google's launcher has to stay on
 - `HomeService` ignores Google's launcher for 10 seconds after an app is opened. Its events can arrive late and used to pull people back out of apps
+- The backdrop (`Ribbons`) is an OpenGL ES 2 shader on a `GLSurfaceView`, drawn at 960x540 and scaled up. It holds 60fps on this TV
+- That surface sits behind the window, and Android drops any part of the window with no view over it. Views that move over a bare patch get cut off, so keep a full-screen view above the ribbons (the scrim on the home screen, a blank view in the screensaver)
 - `apps.xml` is only the starting set. Once tiles are changed on the TV, the saved list there wins, so editing the file does nothing on this TV. `--remove` then a fresh install resets it
 - The user arranges their own tiles. Take a screenshot before testing and put the order back after
 

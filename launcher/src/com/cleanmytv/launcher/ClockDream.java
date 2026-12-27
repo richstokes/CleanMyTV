@@ -1,6 +1,5 @@
 package com.cleanmytv.launcher;
 
-import android.graphics.Bitmap;
 import android.graphics.Typeface;
 import android.os.Handler;
 import android.os.Looper;
@@ -9,23 +8,18 @@ import android.service.dreams.DreamService;
 import android.view.Gravity;
 import android.view.View;
 import android.widget.FrameLayout;
-import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.TextClock;
-
-import java.util.Calendar;
 
 /** Screensaver: a dim version of the home screen's ribbons with a drifting clock. */
 public final class ClockDream extends DreamService {
     private static final float LIGHT = 0.38f;
-    private static final float ZOOM = 1.3f;
-    private static final long REPAINT_MS = 10 * 60 * 1000;
+    private static final long STEP_MS = 50;
 
     private final Handler handler = new Handler(Looper.getMainLooper());
     private final Runnable step = this::drift;
-    private final Runnable repaint = this::paint;
     private FrameLayout root;
-    private ImageView sky;
+    private Ribbons sky;
     private View clock;
     private long started;
 
@@ -37,9 +31,12 @@ public final class ClockDream extends DreamService {
 
         root = new FrameLayout(this);
         root.setBackgroundColor(0xFF000000);
-        sky = new ImageView(this);
-        sky.setScaleType(ImageView.ScaleType.FIT_XY);
+        sky = new Ribbons(this, LIGHT);
         root.addView(sky, new FrameLayout.LayoutParams(-1, -1));
+        // The ribbons are on a surface behind this window. Android only keeps the parts of the
+        // window that hold a view, worked out before the clock moves, so the clock got cut off.
+        // A view over everything keeps the whole window.
+        root.addView(new View(this), new FrameLayout.LayoutParams(-1, -1));
 
         LinearLayout box = new LinearLayout(this);
         box.setOrientation(LinearLayout.VERTICAL);
@@ -59,37 +56,31 @@ public final class ClockDream extends DreamService {
         super.onDreamingStarted();
         started = SystemClock.uptimeMillis();
         clock.animate().alpha(1).setDuration(1500);
-        paint();
+        sky.onResume();
         drift();
     }
 
     @Override
     public void onDreamingStopped() {
         handler.removeCallbacksAndMessages(null);
+        sky.onPause();
         super.onDreamingStopped();
     }
 
-    /** Different periods across and down, so the path takes hours to repeat. */
+    /** The clock wanders so it can't burn in. Different periods across and down, so the path takes hours to repeat. */
     private void drift() {
         double min = (SystemClock.uptimeMillis() - started) / 60000.0;
         float margin = 0.05f * root.getWidth();
         clock.setTranslationX(margin + (root.getWidth() - clock.getWidth() - 2 * margin)
-                * Drift.wave(min / 14.6 + 0.12));
+                * wave(min / 14.6 + 0.12));
         clock.setTranslationY(margin + (root.getHeight() - clock.getHeight() - 2 * margin)
-                * Drift.wave(min / 9.8 + 0.2));
-        Drift.slide(sky, ZOOM, min);
-        handler.postDelayed(step, Drift.STEP_MS);
+                * wave(min / 9.8 + 0.2));
+        handler.postDelayed(step, STEP_MS);
     }
 
-    private void paint() {
-        handler.postDelayed(repaint, REPAINT_MS);
-        Calendar c = Calendar.getInstance();
-        float hour = c.get(Calendar.HOUR_OF_DAY) + c.get(Calendar.MINUTE) / 60f;
-        new Thread(() -> {
-            Bitmap b = Bitmap.createBitmap(Sky.pixels(960, 540, hour, LIGHT), 960, 540,
-                    Bitmap.Config.ARGB_8888);
-            handler.post(() -> sky.setImageBitmap(b));
-        }).start();
+    /** 0 to 1 and back, once per turn. */
+    private static float wave(double turns) {
+        return (float) (0.5 - 0.5 * Math.cos(turns * 2 * Math.PI));
     }
 
     private TextClock text(String h12, String h24, int size, String font, int color) {

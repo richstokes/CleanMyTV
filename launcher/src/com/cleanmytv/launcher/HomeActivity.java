@@ -8,7 +8,6 @@ import android.content.pm.ApplicationInfo;
 import android.content.pm.PackageInfo;
 import android.content.pm.PackageManager;
 import android.content.pm.ResolveInfo;
-import android.graphics.Bitmap;
 import android.graphics.Color;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
@@ -18,9 +17,6 @@ import android.media.tv.TvInputInfo;
 import android.media.tv.TvInputManager;
 import android.net.Uri;
 import android.os.Bundle;
-import android.os.Handler;
-import android.os.Looper;
-import android.os.SystemClock;
 import android.provider.Settings;
 import android.view.Gravity;
 import android.view.KeyEvent;
@@ -36,7 +32,6 @@ import android.widget.Toast;
 
 import java.util.ArrayList;
 import java.util.Arrays;
-import java.util.Calendar;
 import java.util.Collections;
 import java.util.HashSet;
 import java.util.List;
@@ -47,14 +42,10 @@ public final class HomeActivity extends Activity {
     private static final int PER_ROW = 4;
     private static final int MAX_TILES = 2 * PER_ROW;
     private static final int UNINSTALL = 1;
-    private static final float SKY_ZOOM = 1.25f;
 
-    private final Handler handler = new Handler(Looper.getMainLooper());
-    private final Runnable skyTick = this::paintSky;
-    private final Runnable driftTick = this::drift;
     private float dp;
     private FrameLayout root;
-    private ImageView sky;
+    private Ribbons sky;
     private LinearLayout tiles;
     private LinearLayout bar;
     private LinearLayout clock;
@@ -80,11 +71,11 @@ public final class HomeActivity extends Activity {
         root.setClipChildren(false);
         setContentView(root);
 
-        sky = new ImageView(this);
-        sky.setScaleType(ImageView.ScaleType.FIT_XY);
+        sky = new Ribbons(this, 1);
         root.addView(sky, new FrameLayout.LayoutParams(-1, -1));
 
-        // Darkens the backdrop, most of all behind the tiles
+        // Darkens the backdrop, most of all behind the tiles. Covering the ribbons' surface also
+        // stops Android cutting off views that move over it (see ClockDream)
         View scrim = new View(this);
         scrim.setBackground(new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
                 new int[]{0x40030309, 0x6F030309, 0xB8030309}));
@@ -145,8 +136,7 @@ public final class HomeActivity extends Activity {
     protected void onResume() {
         super.onResume();
         showTiles();
-        paintSky();
-        drift();
+        sky.onResume();
     }
 
     @Override
@@ -154,8 +144,7 @@ public final class HomeActivity extends Activity {
         super.onPause();
         drop(true);
         stopPlacing();
-        handler.removeCallbacks(skyTick);
-        handler.removeCallbacks(driftTick);
+        sky.onPause(); // nothing is drawn while an app is open
     }
 
     /** Home pressed while already here: back to the start. */
@@ -515,25 +504,6 @@ public final class HomeActivity extends Activity {
         if (!save) return;
         save(current());
         shown = state(current()); // already showing this order, so don't rebuild it next time
-    }
-
-    /** Follows the TV's uptime, so the background doesn't jump when you come back to it. */
-    private void drift() {
-        handler.removeCallbacks(driftTick);
-        Drift.slide(sky, SKY_ZOOM, SystemClock.elapsedRealtime() / 60000.0);
-        handler.postDelayed(driftTick, Drift.STEP_MS);
-    }
-
-    private void paintSky() {
-        handler.removeCallbacks(skyTick);
-        handler.postDelayed(skyTick, 10 * 60 * 1000);
-        Calendar c = Calendar.getInstance();
-        float hour = c.get(Calendar.HOUR_OF_DAY) + c.get(Calendar.MINUTE) / 60f;
-        new Thread(() -> {
-            Bitmap b = Bitmap.createBitmap(Sky.pixels(960, 540, hour, 1), 960, 540,
-                    Bitmap.Config.ARGB_8888);
-            handler.post(() -> sky.setImageBitmap(b));
-        }).start();
     }
 
     // ---- All apps and inputs ----
