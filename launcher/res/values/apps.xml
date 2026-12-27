@@ -9,7 +9,7 @@
         <item>com.google.android.youtube.tvunplugged|YouTube TV</item>
         <item>org.videolan.vlc|VLC</item>
         <item>com.cbs.ott|Paramount+</item>
-        <item>tv.twitch.android.app|Twitch</item>
+        <item>com.spotify.tv.android|Spotify</item>
         <item>com.amazon.amazonvideo.livingroom|Prime Video</item>
     </string-array>
 </resources>
