@@ -58,7 +58,7 @@ final class Tile extends LinearLayout {
         fill(c, pkg, name, h);
         // Dims every tile except the focused one
         shade = new View(c);
-        shade.setBackgroundColor(0x38000000);
+        shade.setBackgroundColor(0x24000000);
         card.addView(shade, new FrameLayout.LayoutParams(-1, -1));
         // A faint edge, so dark banners don't melt into the backdrop
         GradientDrawable edge = new GradientDrawable();
