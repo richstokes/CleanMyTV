@@ -2,7 +2,7 @@
 
 Scripts to strip tracking, promos and junk background services from a Sony Bravia running Google TV, over adb. Nothing is uninstalled. Packages get disabled, and everything can be put back.
 
-There's also a small ad-free home screen to replace Google's.
+There's also a small ad-free home screen and screensaver to replace Google's.
 
 ![The home screen: eight app tiles in two rows, with a clock and three small buttons](docs/launcher.png)
 
@@ -43,10 +43,12 @@ All of them except `snapshot.sh` and `install-htop.sh` take `-n` for a dry run.
 
 ```bash
 ./install-launcher.sh            # install, update or repair
-./install-launcher.sh --remove   # back to Google's home screen
+./install-launcher.sh --remove   # back to Google's home screen and your old screensaver
 ```
 
 Eight apps, a clock, and buttons for inputs, all apps and settings. The background changes color with the time of day. It has no network access, and uses each app's own artwork from the TV.
+
+The screensaver is a dim version of the same background with a drifting clock. Everything moves slowly so nothing burns in. It starts after whatever idle time the TV is already set to.
 
 To change the apps or their order, edit `launcher/res/values/apps.xml` and re-run the installer. It only rebuilds and reinstalls when something changed.
 

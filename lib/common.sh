@@ -63,6 +63,7 @@ snapshot() {
   tv settings get global wifi_scan_always_enabled > "$dir/wifi-scan.txt"
   tv cmd package resolve-activity --brief -a android.intent.action.MAIN \
     -c android.intent.category.HOME | tail -1 > "$dir/home.txt"
+  tv settings get secure screensaver_components > "$dir/screensaver.txt"
   tv settings get secure enabled_accessibility_services > "$dir/accessibility.txt"
   tv ps -A -o NAME | grep -E '^[a-z][a-zA-Z0-9_]*(\.[a-zA-Z0-9_]+)+(:.*)?$' |
     grep -v '@' | sort -u > "$dir/processes.txt" || true

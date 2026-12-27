@@ -17,8 +17,8 @@ final class Sky {
             {24, 0x020309, 0x1B1FB8, 0x5A0FA8, 0x2FA8FF},
     };
 
-    /** ARGB pixels for the given time. No Android classes, so it can be previewed off the TV. */
-    static int[] pixels(int w, int h, float hour) {
+    /** ARGB pixels for the given time, with light from 0 to 1. No Android classes, so it can be previewed off the TV. */
+    static int[] pixels(int w, int h, float hour, float light) {
         int i = 0;
         while (i < KEYS.length - 2 && hour >= KEYS[i + 1][0]) i++;
         float t = (hour - KEYS[i][0]) / (KEYS[i + 1][0] - KEYS[i][0]);
@@ -49,7 +49,7 @@ final class Sky {
                 for (int k = 0; k < 3; k++) {
                     float s = base[k] + (one[k] * r1 + two[k] * r2 + edge[k] * e) * shade;
                     // Roll off highlights instead of clipping them
-                    s = 255 * (1 - (float) Math.exp(-s / 210));
+                    s = light * 255 * (1 - (float) Math.exp(-s / 210));
                     c = c << 8 | Math.max(0, Math.min(255, (int) (s + n)));
                 }
                 px[y * w + x] = c;

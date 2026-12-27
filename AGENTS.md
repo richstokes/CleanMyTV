@@ -42,6 +42,7 @@ README.md covers what the scripts do and how to run them. This is what it doesn'
 
 Testing gotchas:
 
+- Start the screensaver with `adb shell am start -n com.android.systemui/.Somnambulator`, stop it with `adb shell input keyevent KEYCODE_WAKEUP`
 - `adb shell input keyevent KEYCODE_HOME` skips the service's key handling and lands on Google's launcher first. Only the real remote tests the Home button, so ask the user
 - Don't use `mCurrentFocus` from `dumpsys window`. After an app hangs it also prints a stale copy. Use `ResumedActivity` as above
 - `uiautomator` suspends accessibility services while it runs, so `HomeService` won't respond

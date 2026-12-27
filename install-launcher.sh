@@ -1,12 +1,14 @@
 #!/usr/bin/env bash
-# Build the launcher and make it the TV's home screen. Safe to re-run: it only
+# Build the launcher and make it the TV's home screen and screensaver. Safe to re-run: it only
 # reinstalls when something changed, and repairs anything that got lost.
 # Usage: ./install-launcher.sh            install, update or repair
-#        ./install-launcher.sh --remove   go back to Google's home screen
+#        ./install-launcher.sh --remove   go back to Google's home screen and
+#                                         your old screensaver
 . "$(dirname "${BASH_SOURCE[0]}")/lib/common.sh"
 APP=com.cleanmytv.launcher
 HOME_SCREEN="$APP/.HomeActivity"
 SERVICE="$APP/$APP.HomeService"
+DREAM="$APP/.ClockDream"
 APK="$ROOT/launcher/build/launcher.apk"
 case "${1:-}" in ''|--remove) ;; *) die "usage: $0 [--remove]" ;; esac
 connect
@@ -24,6 +26,26 @@ service_running() { tv dumpsys activity services "$APP" | grep -q 'ServiceRecord
 on_screen() { tv dumpsys activity activities | sed -n 's/^  ResumedActivity: //p'; }
 in_front() { on_screen | grep -qF "$APP/"; }
 wait_for() { local i; for i in 1 2 3 4 5 6 7 8 9 10; do if "$@"; then return 0; fi; sleep 1; done; return 1; }
+
+screensaver() { tv settings get secure screensaver_components; }
+set_screensaver() {
+  local old
+  old="$(screensaver)"
+  if [ "$old" = "$DREAM" ]; then log "ok  screensaver is already set"; return; fi
+  mkdir -p "$STATE"
+  printf '%s\n' "$old" > "$STATE/old-screensaver"
+  tv settings put secure screensaver_components "$DREAM"
+  [ "$(screensaver)" = "$DREAM" ] || die "could not set the screensaver"
+  log "set the screensaver"
+}
+restore_screensaver() {
+  local old
+  [ "$(screensaver)" = "$DREAM" ] || return 0
+  old="$(cat "$STATE/old-screensaver" 2>/dev/null || tv settings get secure screensaver_default_component)"
+  if [ -z "$old" ] || [ "$old" = null ]; then tv settings delete secure screensaver_components >/dev/null
+  else tv settings put secure screensaver_components "$old"; fi
+  log "put back the old screensaver"
+}
 
 # Start from our screen, since Google's only announces itself when it newly appears.
 # The first try can miss if the service has only just been turned on.
@@ -75,6 +97,8 @@ install() {
     log "turned on the Home button service"
   fi
 
+  set_screensaver
+
   # The real check: ask for Google's home screen and see whether ours takes over.
   # Skipped if someone may be watching something.
   if [ "$at_home" = 1 ]; then
@@ -86,6 +110,9 @@ install() {
 }
 
 remove() {
+  local at_home=0
+  if in_front; then at_home=1; fi
+  restore_screensaver
   if services | grep -qF "$APP/"; then
     set_services "$(other_services)"
     log "turned off the Home button service"
@@ -94,7 +121,9 @@ remove() {
     adb -s "$TV" uninstall "$APP" >/dev/null </dev/null || die "uninstall failed"
     log "removed the launcher"
   fi
-  tv am start -a android.intent.action.MAIN -c android.intent.category.HOME >/dev/null 2>&1
+  if [ "$at_home" = 1 ]; then
+    tv am start -a android.intent.action.MAIN -c android.intent.category.HOME >/dev/null 2>&1
+  fi
   log "Home is back to Google's launcher"
 }
 
