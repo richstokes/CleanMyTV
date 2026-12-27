@@ -30,10 +30,7 @@ run() {
     [ "$matched" = 1 ] || die "$only was not disabled by these scripts"
   elif [ -s "$STATE/settings.tsv" ]; then
     while IFS="$TAB" read -r ns key old; do
-      if [ "$DRY_RUN" = 1 ]; then log "would set  $ns $key: $old"; continue; fi
-      if [ "$old" = null ]; then tv settings delete "$ns" "$key" >/dev/null
-      else tv settings put "$ns" "$key" "$old"; fi
-      log "set  $ns $key: $old"
+      put_back "$ns" "$key" "$old"
     done < "$STATE/settings.tsv"
   fi
   [ "$failed" -eq 0 ]

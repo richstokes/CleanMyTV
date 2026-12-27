@@ -33,6 +33,7 @@ Reboot the TV afterwards with `adb reboot`.
 | `scripts/disable-group.sh <group>...` | Disable one or more groups from `packages/` |
 | `scripts/privacy-settings.sh` | Turn off background Wi-Fi scanning |
 | `scripts/clear-caches.sh` | Clear all app caches. Logins and settings are kept |
+| `scripts/faster-animations.sh` | Halve Android's animation times so menus feel quicker. Optional, not part of `clean.sh`. `--undo` puts them back |
 | `scripts/snapshot.sh` | Record the TV's state without changing it |
 | `scripts/install-htop.sh` | Put htop on the TV, from Termux. `--remove` takes it off. Run it with `adb shell -t /data/local/tmp/htop` |
 | `restore.sh [package]` | Undo everything, or just one package |

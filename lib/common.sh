@@ -52,6 +52,29 @@ remember() {
   grep -qxF -- "$2" "$STATE/$1" || printf '%s\n' "$2" >> "$STATE/$1"
 }
 
+# set_setting <namespace> <key> <value>
+set_setting() {
+  local old
+  old="$(tv settings get "$1" "$2")"
+  if [ "$old" = "$3" ]; then log "ok  $1 $2 is already $3"; return; fi
+  if [ "$DRY_RUN" = 1 ]; then log "would set  $1 $2: $old -> $3"; return; fi
+  # Keep the first value seen: that's the TV's original
+  if ! grep -qs "^$1$TAB$2$TAB" "$STATE/settings.tsv"; then
+    remember settings.tsv "$1$TAB$2$TAB$old"
+  fi
+  tv settings put "$1" "$2" "$3"
+  [ "$(tv settings get "$1" "$2")" = "$3" ] || die "could not set $1 $2"
+  log "set  $1 $2: $old -> $3"
+}
+
+# put_back <namespace> <key> <old value>. "null" means it was never set.
+put_back() {
+  if [ "$DRY_RUN" = 1 ]; then log "would set  $1 $2: $3"; return; fi
+  if [ "$3" = null ]; then tv settings delete "$1" "$2" >/dev/null
+  else tv settings put "$1" "$2" "$3"; fi
+  log "set  $1 $2: $3"
+}
+
 snapshot() {
   local dir u
   dir="$SNAPS/$1"
@@ -61,6 +84,7 @@ snapshot() {
     packages -d --user "$u" > "$dir/disabled-user$u.txt"
   done
   tv settings get global wifi_scan_always_enabled > "$dir/wifi-scan.txt"
+  tv settings list global | grep -E '^(window_animation|transition_animation|animator_duration)_scale=' > "$dir/animations.txt" || true
   tv cmd package resolve-activity --brief -a android.intent.action.MAIN \
     -c android.intent.category.HOME | tail -1 > "$dir/home.txt"
   tv settings get secure screensaver_components > "$dir/screensaver.txt"
