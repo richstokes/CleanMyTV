@@ -43,7 +43,7 @@ final class Backdrop extends GLSurfaceView implements GLSurfaceView.Renderer {
             {2.9, 13.6}, {15.2, 6.1}, {-12.7, 14.9}, {19.5, -11.8}, {-22.3, -3.6}, {7.4, -24.1}};
     private static final int GRAIN = 64;
     // Everything in the fire runs at this fraction of the speed it was first tuned at, which was too lively
-    private static final double FIRE_PACE = 0.8;
+    private static final double FIRE_PACE = 0.72;
     private static final float ASPECT = 16 / 9f;
     private static final float HORIZON_AT = 0.47f;
     // The hills repeat this often, so their drift can wrap around
