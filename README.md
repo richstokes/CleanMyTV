@@ -10,6 +10,8 @@ There's also a clean ad-free home screen and screensaver to replace Google's.
   <img src="docs/launcher-glow.png" width="32%" alt="The same home screen with the Glow background: soft pools of color">
   <img src="docs/launcher-contours.png" width="32%" alt="With the Contours background: thin contour lines">
   <img src="docs/launcher-horizon.png" width="32%" alt="With the Horizon background: hills under a sun">
+  <img src="docs/launcher-caustics.png" width="32%" alt="With the Caustics background: light on the floor of a pool">
+  <img src="docs/launcher-fireplace.png" width="32%" alt="With the Fireplace background: flames along the bottom">
 </p>
 
 Built for and tested on one TV: a BRAVIA 4K VH21 (US) on Android 12. Other Bravias share a lot of these packages, but do a dry run and read the lists first.
@@ -52,7 +54,7 @@ All of them except `snapshot.sh` take `-n` for a dry run.
 
 Up to eight apps, the time and date, and buttons for inputs, all apps and settings. It has no network access, and uses each app's own artwork from the TV.
 
-There are four moving backgrounds, and all of them change color with the time of day: Ribbons (two bands of light that ripple), Glow (soft pools of color that drift and merge), Contours (the contour lines of a slowly shifting landscape) and Horizon (hills under a sun or moon that follows the clock). Hold Home on the remote for the launcher's options and pick one. Holding OK on the settings button opens the same options.
+There are six moving backgrounds. Four change color with the time of day: Ribbons (two bands of light that ripple), Glow (soft pools of color that drift and merge), Contours (the contour lines of a slowly shifting landscape) and Horizon (hills under a sun or moon that follows the clock). Caustics (light on the floor of a pool) and Fireplace keep their own colors. Hold Home on the remote for the launcher's options and pick one. Holding OK on the settings button opens the same options.
 
 The screensaver is a dim version of whichever background you picked, with a drifting clock. Everything moves slowly so nothing burns in. It starts after whatever idle time the TV is already set to.
 
