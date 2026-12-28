@@ -12,6 +12,7 @@ There's also a clean ad-free home screen and screensaver to replace Google's.
   <img src="docs/launcher-horizon.png" width="32%" alt="With the Horizon background: hills under a sun">
   <img src="docs/launcher-caustics.png" width="32%" alt="With the Caustics background: light on the floor of a pool">
   <img src="docs/launcher-fireplace.png" width="32%" alt="With the Fireplace background: flames along the bottom">
+  <img src="docs/launcher-galaxy.png" width="32%" alt="With the Galaxy background: flying through clouds of gas and stars">
 </p>
 
 Built for and tested on one TV: a BRAVIA 4K VH21 (US) on Android 12. Other Bravias share a lot of these packages, but do a dry run and read the lists first.
@@ -56,7 +57,7 @@ Up to eight apps, the time and date, and buttons for inputs, all apps and settin
 
 ### Backgrounds
 
-Six of them, all moving. Hold Home on the remote for the launcher's options and pick one. Holding OK on the settings button opens the same options.
+Seven of them, all moving. Hold Home on the remote for the launcher's options and pick one. Holding OK on the settings button opens the same options.
 
 | Background | What it is | Colors |
 |---|---|---|
@@ -66,6 +67,7 @@ Six of them, all moving. Hold Home on the remote for the launcher's options and 
 | Horizon | Hills under a sun or moon that follows the clock | Follow the time of day |
 | Caustics | Light on the floor of a pool | Its own |
 | Fireplace | Flames along the bottom | Its own |
+| Galaxy | A flight through the Milky Way, with gas clouds and stars going past | Its own |
 
 ### Screensaver
 

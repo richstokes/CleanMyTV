@@ -11,6 +11,7 @@ import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
 import java.nio.FloatBuffer;
 import java.nio.ShortBuffer;
+import java.util.Arrays;
 import java.util.Calendar;
 import java.util.Random;
 
@@ -23,15 +24,15 @@ import javax.microedition.khronos.opengles.GL10;
  * {@link Sky}. Caustics and Fireplace keep their own, since water is blue and fire isn't.
  *
  * Each one is a fragment shader, apart from the light in Caustics, which is a sheet of triangles
- * bent the way water bends light. Anything that depends on the time is worked out here and handed
+ * bent the way water bends light, and Galaxy, which is a scene the ship flies through. Anything that depends on the time is worked out here and handed
  * over in p[], already wrapped to a small range: the TV's uptime is too big a number for the GPU
  * to do smooth arithmetic on.
  */
 final class Backdrop extends GLSurfaceView implements GLSurfaceView.Renderer {
-    static final String[] NAMES = {"Ribbons", "Glow", "Contours", "Horizon", "Caustics", "Fireplace"};
-    private static final int RIBBONS = 0, GLOW = 1, CONTOURS = 2, HORIZON = 3, CAUSTICS = 4, FIREPLACE = 5;
+    static final String[] NAMES = {"Ribbons", "Glow", "Contours", "Horizon", "Caustics", "Fireplace", "Galaxy"};
+    private static final int RIBBONS = 0, GLOW = 1, CONTOURS = 2, HORIZON = 3, CAUSTICS = 4, FIREPLACE = 5, GALAXY = 6;
     // Soft ones are drawn at half the UI's size and scaled up. Thin lines need every pixel.
-    private static final boolean[] FULL_SIZE = {false, false, true, false, true, false};
+    private static final boolean[] FULL_SIZE = {false, false, true, false, true, false, true};
     private static final int W = 960, H = 540;
     // The sheet of light in Caustics: this many squares, reaching a little past the screen's edges
     private static final int SHEET_W = 300, SHEET_H = 170;
@@ -260,7 +261,195 @@ final class Backdrop extends GLSurfaceView implements GLSurfaceView.Renderer {
             + "  s += vec3(1.7, 0.8, 0.25) * sp;\n"
             + "  gl_FragColor = finish(s);\n"
             + "}\n",
+
+            // Galaxy: only what's too far away to ever get closer. The rest is a scene, see below.
+            // p: 2-3 how far the ship has rolled, 4-5 where dead ahead is on screen
+            ""
+            + "float n(vec2 c) {\n"
+            + "  vec2 f = fract(c);\n"
+            + "  return texture2D(noise, (floor(c) + f * f * (3.0 - 2.0 * f) + 0.5) / 64.0).r;\n"
+            + "}\n"
+            + "void main() {\n"
+            // Where this is relative to dead ahead, turned so the galaxy's disc lies level
+            + "  vec2 c = vec2((uv.x * 2.0 - 1.0 - p[4]) * ASPECT, 1.0 - uv.y * 2.0 - p[5]);\n"
+            + "  vec2 b = vec2(p[2] * c.x + p[3] * c.y, p[2] * c.y - p[3] * c.x);\n"
+            + "  float mottle = n(b * 2.1 + 7.0);\n"
+            // The disc seen edge on from inside it: a band of light, with haze either side
+            + "  float band = exp(-b.y * b.y / 0.016), haze = exp(-b.y * b.y / 0.20);\n"
+            // And the bulge at its center, dead ahead
+            + "  float core = exp(-(b.x * b.x / 0.50 + b.y * b.y / 0.050));\n"
+            + "  vec3 s = vec3(0.006, 0.010, 0.030) + vec3(0.020, 0.008, 0.045) * mottle;\n"
+            + "  s += vec3(0.030, 0.060, 0.22) * haze * (0.5 + mottle);\n"
+            + "  s += vec3(0.20, 0.28, 0.62) * band * (0.25 + 0.9 * mottle);\n"
+            + "  s += vec3(1.0, 0.66, 0.34) * core * (0.45 + 0.5 * mottle);\n"
+            + "  gl_FragColor = finish(s);\n"
+            + "}\n",
     };
+
+    // Galaxy is a scene: clouds of gas, lanes of dust and stars set out along a galaxy's disc,
+    // with the ship flying through just above the middle of it. Everything comes round again once
+    // it's behind the ship, so the flight never ends.
+    // p: 0 how far the ship has got through the clouds and 1 through the stars, 2-3 how far it
+    // has rolled, 4-5 where dead ahead is on screen, 6 the size of a pixel, 7 how long a streak
+    // the stars leave, 8 a clock for their twinkling
+    private static final int GAS_CLOUDS = 620, DUST_CLOUDS = 260, FIXED = 4500, FLY = 8500;
+    // The clouds are soft, so they're drawn small and stretched over the screen
+    private static final int PUFFS = 1024, CLOUDS_W = 480, CLOUDS_H = 270;
+    // How fast the ship goes. The stars are in view for 2.5 of these and the clouds for 5.
+    private static final double GALAXY_SPEED = 0.13;
+    // How far below the ship the middle of the disc is, so it looks down on the dust
+    private static final float BELOW = 0.13f;
+    // The colors of gas: red, green, blue, how bright, and how many in a hundred are this color
+    private static final float[][] GAS = {{0.16f, 0.32f, 1.0f, 0.50f, 30}, {0.42f, 0.26f, 0.95f, 0.45f, 18},
+            {0.62f, 0.74f, 1.0f, 0.50f, 26}, {1.0f, 0.68f, 0.36f, 0.45f, 19}, {1.0f, 0.24f, 0.40f, 0.60f, 7}};
+
+    // Twelve pictures of clouds, painted once. Every cloud in the scene is one of them.
+    private static final String PUFF_FRAGMENT = ""
+            + "float n(vec2 c) {\n"
+            + "  vec2 f = fract(c);\n"
+            + "  return texture2D(noise, (floor(c) + f * f * (3.0 - 2.0 * f) + 0.5) / 64.0).r;\n"
+            + "}\n"
+            // Noise with finer noise layered on top, which is what clouds of gas look like
+            + "float billow(vec2 c) {\n"
+            + "  float s = 0.0, a = 0.5;\n"
+            + "  for (int i = 0; i < 5; i++) {\n"
+            + "    s += a * n(c);\n"
+            + "    c = c * 2.03 + vec2(17.3, 9.1);\n"
+            + "    a *= 0.5;\n"
+            + "  }\n"
+            + "  return s;\n"
+            + "}\n"
+            // One cloud, thick in the middle and gone by the edge of its square. where moves it to a
+            // different patch of noise, so each comes out a different shape.
+            + "float puff(vec2 l, float where) {\n"
+            + "  vec2 w = l * 1.3 + where;\n"
+            + "  vec2 bend = vec2(billow(w + 3.0), billow(w + 41.0)) - 0.48;\n"
+            + "  float r = length(l + bend * 1.1);\n"
+            + "  float fall = clamp(1.0 - r * 1.2, 0.0, 1.0);\n"
+            + "  fall = fall * fall * (3.0 - 2.0 * fall);\n"
+            + "  float body = billow(w * 1.6 + bend * 1.4);\n"
+            + "  float wisp = 1.0 - abs(2.0 * n((w + bend * 1.7) * 3.1) - 1.0);\n"
+            + "  float thick = fall * (0.10 + 3.3 * body * body + 0.9 * wisp * wisp * body);\n"
+            + "  float edge = max(abs(l.x), abs(l.y));\n"
+            + "  return clamp(thick, 0.0, 1.0) * smoothstep(1.0, 0.86, edge);\n"
+            + "}\n"
+            + "void main() {\n"
+            // Four squares, and a different cloud in each of red, green and blue: twelve in all
+            + "  vec2 square = floor(uv * 2.0);\n"
+            + "  vec2 l = fract(uv * 2.0) * 2.0 - 1.0;\n"
+            + "  float where = (square.x + square.y * 2.0) * 13.7;\n"
+            + "  gl_FragColor = vec4(puff(l, where + 1.0), puff(l, where + 5.3), puff(l, where + 9.1), 1.0);\n"
+            + "}\n";
+
+    // One cloud. cloud: where it is and how big. look: which corner of it this is, how far it's
+    // turned and which picture it uses. paint: its color, and how much it hides what's behind.
+    private static final String CLOUD_VERTEX = ""
+            + "attribute vec4 cloud;\n"
+            + "attribute vec4 look;\n"
+            + "attribute vec4 paint;\n"
+            + "uniform float p[16];\n"
+            + "uniform float light;\n"
+            + "varying vec2 at;\n"
+            + "varying vec4 tint;\n"
+            + "varying vec3 pick;\n"
+            + "const float ASPECT = 1.7778;\n"
+            + "void main() {\n"
+            // How far ahead the cloud is: 1 where they come into view, 0 as the ship goes through
+            + "  float z = fract(cloud.z - p[0]);\n"
+            + "  float depth = 0.10 + z * 5.0;\n"
+            // Each is a flat picture facing the ship, turned and stretched its own way
+            + "  float c = cos(look.z), s = sin(look.z);\n"
+            + "  vec2 corner = look.xy * cloud.w * vec2(paint.a > 0.5 ? 1.9 : 1.25, 1.0);\n"
+            + "  vec2 world = cloud.xy + vec2(c * corner.x - s * corner.y, s * corner.x + c * corner.y);\n"
+            + "  vec2 pt = world * (0.6 / depth);\n"
+            + "  pt = vec2(p[2] * pt.x - p[3] * pt.y, p[3] * pt.x + p[2] * pt.y);\n"
+            + "  float which = mod(look.w, 4.0), layer = floor(look.w / 4.0);\n"
+            + "  at = (vec2(mod(which, 2.0), floor(which / 2.0)) + look.xy * 0.5 + 0.5) * 0.5;\n"
+            + "  pick = vec3(float(layer < 0.5), float(layer > 0.5 && layer < 1.5), float(layer > 1.5));\n"
+            // They come out of the haze far off, and thin out as the ship reaches them
+            + "  float fade = smoothstep(1.0, 0.78, z) * smoothstep(0.12, 0.85, depth) * mix(1.0, 0.6, z);\n"
+            // Far ahead is the middle of the galaxy, and what's in front of it catches its gold light
+            + "  vec3 lit = paint.a > 0.5 ? paint.rgb : mix(paint.rgb, vec3(1.0, 0.66, 0.34) * dot(paint.rgb, vec3(0.45)), z * z * 0.85);\n"
+            + "  tint = vec4(lit * light, paint.a) * fade;\n"
+            // One that's faded right out isn't worth drawing, so it's shrunk to nothing
+            + "  gl_Position = vec4(pt.x / ASPECT + p[4], pt.y + p[5], 0.0, 1.0) * step(0.004, fade);\n"
+            + "}\n";
+
+    private static final String CLOUD_FRAGMENT = ""
+            + "precision mediump float;\n"
+            + "uniform sampler2D puffs;\n"
+            + "varying vec2 at;\n"
+            + "varying vec4 tint;\n"
+            + "varying vec3 pick;\n"
+            + "void main() {\n"
+            + "  gl_FragColor = tint * dot(texture2D(puffs, at).rgb, pick);\n"
+            + "}\n";
+
+    // Lays the picture of the clouds over the screen
+    private static final String BLEND_FRAGMENT = ""
+            + "uniform sampler2D clouds;\n"
+            + "void main() {\n"
+            + "  gl_FragColor = texture2D(clouds, vec2(uv.x, 1.0 - uv.y));\n"
+            + "}\n";
+
+    // One star. star: where it is and a random number, with 2 for how far ahead meaning it's
+    // one of the fixed ones. corner: which corner of its streak this is.
+    private static final String STAR_VERTEX = ""
+            + "attribute vec4 star;\n"
+            + "attribute vec2 corner;\n"
+            + "uniform float p[16];\n"
+            + "uniform float light;\n"
+            + "varying vec3 tint;\n"
+            + "varying vec2 at;\n"
+            + "varying float len;\n"
+            + "const float ASPECT = 1.7778;\n"
+            + "void main() {\n"
+            + "  float r1 = fract(star.w * 17.0), r2 = fract(star.w * 53.0);\n"
+            // Most are blue-white, some warm, a few plain white
+            + "  vec3 hue = mix(vec3(0.62, 0.76, 1.0), vec3(1.0, 0.80, 0.58), step(0.72, r2));\n"
+            + "  hue = mix(hue, vec3(1.0), step(0.90, r2));\n"
+            + "  vec2 head, tail;\n"
+            + "  float b, r;\n"
+            + "  if (star.z > 1.5) {\n"
+            // Too far away to ever get closer. These only turn with the ship.
+            + "    head = tail = star.xy;\n"
+            + "    r = p[6] * (1.0 + 2.2 * r1 * r1 * r1);\n"
+            // Each one twinkles a little, at its own pace
+            + "    b = (0.20 + 0.9 * r1 * r1) * (0.85 + 0.15 * sin(p[8] * (1.0 + 2.0 * r2) + star.w * 90.0));\n"
+            + "  } else {\n"
+            // How far ahead the star is: 1 where they come into view, 0 as they pass the window
+            + "    float z = fract(star.z - p[1]);\n"
+            + "    float depth = 0.03 + z * 2.5;\n"
+            // Where it is now, and where it was a moment ago. The streak joins the two.
+            + "    head = star.xy * (0.6 / depth);\n"
+            + "    tail = star.xy * (0.6 / (depth + p[7]));\n"
+            + "    float big = step(0.955, star.w);\n"
+            + "    r = p[6] * (1.1 + 1.2 * r1 * r1 + 1.9 * (1.0 - z) * (1.0 - z)) * (1.0 + 1.4 * big);\n"
+            + "    b = smoothstep(1.0, 0.85, z) * (0.34 + 1.0 * (1.0 - z) * (1.0 - z)) * (0.45 + 0.75 * r1) * (1.0 + 0.8 * big);\n"
+            + "  }\n"
+            + "  vec2 along = head - tail;\n"
+            + "  float l = length(along);\n"
+            + "  vec2 dir = l > 0.00001 ? along / l : vec2(1.0, 0.0);\n"
+            + "  vec2 pt = mix(tail, head, corner.x * 0.5 + 0.5) + dir * corner.x * r + vec2(-dir.y, dir.x) * corner.y * r;\n"
+            + "  pt = vec2(p[2] * pt.x - p[3] * pt.y, p[3] * pt.x + p[2] * pt.y);\n"
+            + "  len = l / r;\n"
+            + "  at = vec2((corner.x * 0.5 + 0.5) * (len + 2.0) - 1.0, corner.y);\n"
+            // A long streak is the same light spread thinner
+            + "  tint = hue * b * light / (1.0 + 0.05 * len);\n"
+            + "  gl_Position = vec4(pt.x / ASPECT + p[4], pt.y + p[5], 0.0, 1.0);\n"
+            + "}\n";
+
+    private static final String STAR_FRAGMENT = ""
+            + "precision mediump float;\n"
+            + "varying vec3 tint;\n"
+            + "varying vec2 at;\n"
+            + "varying float len;\n"
+            + "void main() {\n"
+            + "  float x = at.x - clamp(at.x, 0.0, len);\n"
+            + "  float d2 = x * x + at.y * at.y;\n"
+            + "  float far = clamp(at.x / max(len, 0.001), 0.0, 1.0);\n"
+            + "  gl_FragColor = vec4(tint * (exp(-d2 * 7.0) + 0.22 * exp(-d2 * 2.4)) * (0.15 + 0.85 * far * far), 1.0);\n"
+            + "}\n";
 
     // Light on the floor of a pool. A flat sheet of light goes through the water's surface, and
     // each corner of each triangle lands wherever the waves above it send it.
@@ -317,6 +506,11 @@ final class Backdrop extends GLSurfaceView implements GLSurfaceView.Renderer {
     private int water; // the program for the light in Caustics. 0 until built, -1 if it wouldn't build
     private int waterP, waterBend, waterTint;
     private final int[] sheet = new int[2];
+    private int scene; // what Galaxy needs besides its shader. 0 until made, -1 if it couldn't be
+    private int blend, cloud, star, cloudsInto;
+    private int blendClouds, cloudP, cloudLight, cloudPuffs, starP, starLight;
+    private int[] cloudQuads, starQuads;
+    private float[] cloudAhead;
     private final float[] p = new float[16];
     private float[] palette;
     private float hour;
@@ -348,6 +542,7 @@ final class Backdrop extends GLSurfaceView implements GLSurfaceView.Renderer {
     public void onSurfaceCreated(GL10 gl, EGLConfig config) {
         for (int i = 0; i < programs.length; i++) programs[i] = 0;
         water = 0;
+        scene = 0;
         GLES20.glVertexAttribPointer(0, 2, GLES20.GL_FLOAT, false, 0, quad);
         GLES20.glEnableVertexAttribArray(0);
 
@@ -380,7 +575,7 @@ final class Backdrop extends GLSurfaceView implements GLSurfaceView.Renderer {
     public void onDrawFrame(GL10 gl) {
         int style = this.style;
         if (programs[style] == 0) {
-            programs[style] = build(VERTEX, SHARED + FRAGMENT[style], NAMES[style]);
+            programs[style] = build(VERTEX, SHARED + FRAGMENT[style], NAMES[style], "pos");
             for (int i = 0; i < UNIFORMS.length; i++) {
                 at[style][i] = GLES20.glGetUniformLocation(programs[style], UNIFORMS[i]);
             }
@@ -406,7 +601,12 @@ final class Backdrop extends GLSurfaceView implements GLSurfaceView.Renderer {
             case HORIZON: horizon(t); break;
             case CAUSTICS: caustics(t); break;
             case FIREPLACE: fireplace(t); break;
+            case GALAXY: galaxy(t); break;
             default: ribbons(t);
+        }
+        if (style == GALAXY) {
+            if (scene == 0) scene = scene();
+            if (scene > 0) clouds();
         }
         GLES20.glUseProgram(program);
         int[] u = at[style];
@@ -419,12 +619,232 @@ final class Backdrop extends GLSurfaceView implements GLSurfaceView.Renderer {
         GLES20.glUniform1i(u[7], 1);
         GLES20.glDrawArrays(GLES20.GL_TRIANGLE_STRIP, 0, 4);
         if (style == CAUSTICS) water();
+        if (style == GALAXY && scene > 0) sky();
+    }
+
+    /** Everything Galaxy needs that's made once: the pictures of clouds, and where everything is. */
+    private int scene() {
+        int puffs = build(VERTEX, SHARED + PUFF_FRAGMENT, "Puffs", "pos");
+        blend = build(VERTEX, SHARED + BLEND_FRAGMENT, "Blend", "pos");
+        cloud = build(CLOUD_VERTEX, CLOUD_FRAGMENT, "Cloud", "cloud", "look", "paint");
+        star = build(STAR_VERTEX, STAR_FRAGMENT, "Star", "star", "corner");
+        if (puffs < 0 || blend < 0 || cloud < 0 || star < 0) return -1;
+        blendClouds = GLES20.glGetUniformLocation(blend, "clouds");
+        cloudP = GLES20.glGetUniformLocation(cloud, "p");
+        cloudLight = GLES20.glGetUniformLocation(cloud, "light");
+        cloudPuffs = GLES20.glGetUniformLocation(cloud, "puffs");
+        starP = GLES20.glGetUniformLocation(star, "p");
+        starLight = GLES20.glGetUniformLocation(star, "light");
+
+        int painted = picture(2, PUFFS, PUFFS);
+        cloudsInto = picture(3, CLOUDS_W, CLOUDS_H);
+        GLES20.glActiveTexture(GLES20.GL_TEXTURE0);
+        if (painted == 0 || cloudsInto == 0) {
+            GLES20.glBindFramebuffer(GLES20.GL_FRAMEBUFFER, 0);
+            return -1;
+        }
+        GLES20.glBindFramebuffer(GLES20.GL_FRAMEBUFFER, painted);
+        GLES20.glViewport(0, 0, PUFFS, PUFFS);
+        GLES20.glUseProgram(puffs);
+        GLES20.glUniform1i(GLES20.glGetUniformLocation(puffs, "noise"), 1);
+        GLES20.glDrawArrays(GLES20.GL_TRIANGLE_STRIP, 0, 4);
+        GLES20.glBindFramebuffer(GLES20.GL_FRAMEBUFFER, 0);
+        GLES20.glViewport(0, 0, width, height);
+        GLES20.glDeleteFramebuffers(1, new int[]{painted}, 0);
+        GLES20.glDeleteProgram(puffs);
+
+        // The same scene every time, so it looks the same on the home screen and the screensaver
+        Random random = new Random(7);
+        int count = GAS_CLOUDS + DUST_CLOUDS;
+        // Sorted by how far along they are, so they can be drawn farthest first: see clouds()
+        cloudAhead = new float[count];
+        for (int i = 0; i < count; i++) cloudAhead[i] = -random.nextFloat();
+        Arrays.sort(cloudAhead);
+        float[] rows = new float[count * 10];
+        for (int i = 0; i < count; i++) {
+            cloudAhead[i] = -cloudAhead[i];
+            // Glowing gas and dark dust are shuffled together, so they cover each other properly
+            boolean dust = random.nextInt(count) < DUST_CLOUDS;
+            float x, y;
+            // Keep the ship's own path clear, or it would spend its time inside clouds
+            do {
+                x = (random.nextFloat() * 2 - 1) * 14;
+                y = bell(random) * (dust ? 0.10f : 0.34f) - BELOW;
+            } while (Math.hypot(x, y * 2) < 0.30);
+            float size, turn, r, g, b, hides;
+            if (dust) {
+                size = 0.30f + 0.55f * random.nextFloat();
+                turn = (random.nextFloat() - 0.5f) * 0.7f; // lying along the disc
+                r = 0.050f;
+                g = 0.020f;
+                b = 0.008f;
+                hides = 0.85f;
+            } else {
+                float chance = random.nextFloat() * 100;
+                int hue = 0;
+                while (hue < GAS.length - 1 && chance > GAS[hue][4]) chance -= GAS[hue++][4];
+                float k = GAS[hue][3] * (0.5f + 0.5f * random.nextFloat());
+                // The pink ones are small and bright, like the nebulae where stars form
+                size = hue == 4 ? 0.16f + 0.18f * random.nextFloat() : 0.45f + 0.85f * random.nextFloat();
+                turn = random.nextFloat() * 6.2832f;
+                r = GAS[hue][0] * k;
+                g = GAS[hue][1] * k;
+                b = GAS[hue][2] * k;
+                hides = 0.42f * k;
+            }
+            float[] row = {x, y, cloudAhead[i], size, turn, random.nextInt(12), r, g, b, hides};
+            System.arraycopy(row, 0, rows, i * 10, 10);
+        }
+        cloudQuads = quads(rows, 10);
+
+        rows = new float[(FIXED + FLY) * 4];
+        for (int i = 0; i < FIXED + FLY; i++) {
+            float x, y, ahead;
+            // More than half of each kind are gathered toward the disc. The rest are anywhere.
+            if (i < FIXED) {
+                x = (random.nextFloat() * 2 - 1) * 2.3f;
+                y = random.nextFloat() < 0.55f ? (random.nextFloat() * 2 - 1) * 1.6f : bell(random) * 0.16f;
+                ahead = 2;
+            } else {
+                x = (random.nextFloat() * 2 - 1) * 7.6f;
+                y = (random.nextFloat() < 0.35f ? (random.nextFloat() * 2 - 1) * 4.5f : bell(random) * 0.45f) - BELOW;
+                ahead = random.nextFloat();
+            }
+            float[] row = {x, y, ahead, random.nextFloat()};
+            System.arraycopy(row, 0, rows, i * 4, 4);
+        }
+        starQuads = quads(rows, 4);
+        return 1;
+    }
+
+    /** Roughly bell shaped, mostly within 1 of zero and never past 3. */
+    private static float bell(Random random) {
+        return (random.nextFloat() + random.nextFloat() + random.nextFloat() - 1.5f) * 2;
+    }
+
+    /** An empty picture to draw into instead of the screen, kept as a texture. 0 if it can't be made. */
+    private static int picture(int unit, int w, int h) {
+        int[] id = new int[2];
+        GLES20.glGenTextures(1, id, 0);
+        GLES20.glGenFramebuffers(1, id, 1);
+        GLES20.glActiveTexture(GLES20.GL_TEXTURE0 + unit);
+        GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, id[0]);
+        GLES20.glTexImage2D(GLES20.GL_TEXTURE_2D, 0, GLES20.GL_RGBA, w, h, 0, GLES20.GL_RGBA,
+                GLES20.GL_UNSIGNED_BYTE, null);
+        GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_MIN_FILTER, GLES20.GL_LINEAR);
+        GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_MAG_FILTER, GLES20.GL_LINEAR);
+        GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_WRAP_S, GLES20.GL_CLAMP_TO_EDGE);
+        GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_WRAP_T, GLES20.GL_CLAMP_TO_EDGE);
+        GLES20.glBindFramebuffer(GLES20.GL_FRAMEBUFFER, id[1]);
+        GLES20.glFramebufferTexture2D(GLES20.GL_FRAMEBUFFER, GLES20.GL_COLOR_ATTACHMENT0,
+                GLES20.GL_TEXTURE_2D, id[0], 0);
+        if (GLES20.glCheckFramebufferStatus(GLES20.GL_FRAMEBUFFER) == GLES20.GL_FRAMEBUFFER_COMPLETE) return id[1];
+        Log.e("Backdrop", "can't draw into a " + w + "x" + h + " picture");
+        return 0;
+    }
+
+    /**
+     * Turns rows of numbers into squares the GPU can draw. Each row becomes four corners, which
+     * all get the row's numbers with the corner's own two (-1 or 1 each way) put in after the
+     * first four. Returns the buffers holding the corners and the order to draw them in.
+     */
+    private static int[] quads(float[] rows, int per) {
+        int count = rows.length / per;
+        FloatBuffer corners = ByteBuffer.allocateDirect(count * 4 * (per + 2) * 4)
+                .order(ByteOrder.nativeOrder()).asFloatBuffer();
+        ShortBuffer order = ByteBuffer.allocateDirect(count * 12).order(ByteOrder.nativeOrder()).asShortBuffer();
+        for (int i = 0; i < count; i++) {
+            for (int k = 0; k < 4; k++) {
+                corners.put(rows, i * per, 4);
+                corners.put(k < 2 ? -1 : 1).put(k % 2 == 0 ? -1 : 1);
+                corners.put(rows, i * per + 4, per - 4);
+            }
+            int a = i * 4;
+            order.put((short) a).put((short) (a + 1)).put((short) (a + 2));
+            order.put((short) (a + 1)).put((short) (a + 3)).put((short) (a + 2));
+        }
+        corners.position(0);
+        order.position(0);
+        int[] id = new int[2];
+        GLES20.glGenBuffers(2, id, 0);
+        GLES20.glBindBuffer(GLES20.GL_ARRAY_BUFFER, id[0]);
+        GLES20.glBufferData(GLES20.GL_ARRAY_BUFFER, corners.capacity() * 4, corners, GLES20.GL_STATIC_DRAW);
+        GLES20.glBindBuffer(GLES20.GL_ELEMENT_ARRAY_BUFFER, id[1]);
+        GLES20.glBufferData(GLES20.GL_ELEMENT_ARRAY_BUFFER, order.capacity() * 2, order, GLES20.GL_STATIC_DRAW);
+        GLES20.glBindBuffer(GLES20.GL_ARRAY_BUFFER, 0);
+        GLES20.glBindBuffer(GLES20.GL_ELEMENT_ARRAY_BUFFER, 0);
+        return id;
+    }
+
+    /** Draws the clouds into their own picture, farthest first so that nearer ones cover them. */
+    private void clouds() {
+        GLES20.glBindFramebuffer(GLES20.GL_FRAMEBUFFER, cloudsInto);
+        GLES20.glViewport(0, 0, CLOUDS_W, CLOUDS_H);
+        GLES20.glClearColor(0, 0, 0, 0);
+        GLES20.glClear(GLES20.GL_COLOR_BUFFER_BIT);
+        GLES20.glUseProgram(cloud);
+        GLES20.glUniform1fv(cloudP, p.length, p, 0);
+        GLES20.glUniform1f(cloudLight, light);
+        GLES20.glUniform1i(cloudPuffs, 2);
+        GLES20.glBindBuffer(GLES20.GL_ARRAY_BUFFER, cloudQuads[0]);
+        GLES20.glBindBuffer(GLES20.GL_ELEMENT_ARRAY_BUFFER, cloudQuads[1]);
+        for (int i = 0; i < 3; i++) {
+            GLES20.glEnableVertexAttribArray(i);
+            GLES20.glVertexAttribPointer(i, 4, GLES20.GL_FLOAT, false, 48, i * 16);
+        }
+        GLES20.glEnable(GLES20.GL_BLEND);
+        GLES20.glBlendFunc(GLES20.GL_ONE, GLES20.GL_ONE_MINUS_SRC_ALPHA);
+        // The farthest cloud is the one the ship most recently passed, which has come round again.
+        // The list runs from the far end of the loop to the start, so that's partway down it.
+        int count = cloudAhead.length, passed = 0;
+        while (passed < count && cloudAhead[passed] >= p[0]) passed++;
+        GLES20.glDrawElements(GLES20.GL_TRIANGLES, (count - passed) * 6, GLES20.GL_UNSIGNED_SHORT, passed * 12);
+        GLES20.glDrawElements(GLES20.GL_TRIANGLES, passed * 6, GLES20.GL_UNSIGNED_SHORT, 0);
+        GLES20.glDisable(GLES20.GL_BLEND);
+        GLES20.glDisableVertexAttribArray(2);
+        usual();
+        GLES20.glBindFramebuffer(GLES20.GL_FRAMEBUFFER, 0);
+        GLES20.glViewport(0, 0, width, height);
+    }
+
+    /** Over the far sky already drawn: the fixed stars, then the clouds, then the stars going past. */
+    private void sky() {
+        stars(0, FIXED);
+        GLES20.glBlendFunc(GLES20.GL_ONE, GLES20.GL_ONE_MINUS_SRC_ALPHA);
+        GLES20.glUseProgram(blend);
+        GLES20.glUniform1i(blendClouds, 3);
+        GLES20.glDrawArrays(GLES20.GL_TRIANGLE_STRIP, 0, 4);
+        stars(FIXED, FLY);
+        GLES20.glDisable(GLES20.GL_BLEND);
+    }
+
+    private void stars(int from, int count) {
+        GLES20.glEnable(GLES20.GL_BLEND);
+        GLES20.glBlendFunc(GLES20.GL_ONE, GLES20.GL_ONE);
+        GLES20.glUseProgram(star);
+        GLES20.glUniform1fv(starP, p.length, p, 0);
+        GLES20.glUniform1f(starLight, light);
+        GLES20.glBindBuffer(GLES20.GL_ARRAY_BUFFER, starQuads[0]);
+        GLES20.glBindBuffer(GLES20.GL_ELEMENT_ARRAY_BUFFER, starQuads[1]);
+        GLES20.glEnableVertexAttribArray(1);
+        GLES20.glVertexAttribPointer(0, 4, GLES20.GL_FLOAT, false, 24, 0);
+        GLES20.glVertexAttribPointer(1, 2, GLES20.GL_FLOAT, false, 24, 16);
+        GLES20.glDrawElements(GLES20.GL_TRIANGLES, count * 6, GLES20.GL_UNSIGNED_SHORT, from * 12);
+        usual();
+    }
+
+    /** Back to the one square covering the screen, which is what everything else draws. */
+    private void usual() {
+        GLES20.glDisableVertexAttribArray(1);
+        GLES20.glBindBuffer(GLES20.GL_ARRAY_BUFFER, 0);
+        GLES20.glBindBuffer(GLES20.GL_ELEMENT_ARRAY_BUFFER, 0);
+        GLES20.glVertexAttribPointer(0, 2, GLES20.GL_FLOAT, false, 0, quad);
     }
 
     /** Adds the light to the water already drawn, once each for red, green and blue. */
     private void water() {
         if (water == 0) {
-            water = build(WATER_VERTEX, WATER_FRAGMENT, "Water");
+            water = build(WATER_VERTEX, WATER_FRAGMENT, "Water", "pos");
             waterP = GLES20.glGetUniformLocation(water, "p");
             waterBend = GLES20.glGetUniformLocation(water, "bend");
             waterTint = GLES20.glGetUniformLocation(water, "tint");
@@ -559,6 +979,20 @@ final class Backdrop extends GLSurfaceView implements GLSurfaceView.Renderer {
                 + 0.04 * Math.sin(t * 2.1 + 2));
     }
 
+    /** The ship's heading wanders a little, so everything slowly rolls and swings about. */
+    private void galaxy(double t) {
+        double roll = -0.21 + 0.05 * Math.sin(t * 0.021);
+        p[0] = (float) (t * GALAXY_SPEED / 5.0 % 1);
+        p[1] = (float) (t * GALAXY_SPEED / 2.5 % 1);
+        p[2] = (float) Math.cos(roll);
+        p[3] = (float) Math.sin(roll);
+        p[4] = (float) (0.05 + 0.06 * Math.sin(t * 0.013));
+        p[5] = (float) (0.20 + 0.04 * Math.sin(t * 0.017 + 1));
+        p[6] = 2f / height;
+        p[7] = 0.013f;
+        p[8] = turn(0, 1.3, t);
+    }
+
     /** An angle that advances at a steady rate. */
     private static float turn(double start, double perSecond, double t) {
         return (float) ((start + perSecond * t) % (2 * Math.PI));
@@ -569,11 +1003,11 @@ final class Backdrop extends GLSurfaceView implements GLSurfaceView.Renderer {
         return x * x * (3 - 2 * x);
     }
 
-    private static int build(String vertex, String fragment, String name) {
+    private static int build(String vertex, String fragment, String name, String... attributes) {
         int program = GLES20.glCreateProgram();
         GLES20.glAttachShader(program, shader(GLES20.GL_VERTEX_SHADER, vertex));
         GLES20.glAttachShader(program, shader(GLES20.GL_FRAGMENT_SHADER, fragment));
-        GLES20.glBindAttribLocation(program, 0, "pos");
+        for (int i = 0; i < attributes.length; i++) GLES20.glBindAttribLocation(program, i, attributes[i]);
         GLES20.glLinkProgram(program);
         int[] ok = new int[1];
         GLES20.glGetProgramiv(program, GLES20.GL_LINK_STATUS, ok, 0);
