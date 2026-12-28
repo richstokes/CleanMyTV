@@ -23,10 +23,10 @@ import javax.microedition.khronos.opengles.GL10;
  * choice is shared by the home screen and the screensaver. Most take their colors from
  * {@link Sky}. Caustics and Fireplace keep their own, since water is blue and fire isn't.
  *
- * Each one is a fragment shader, apart from the light in Caustics, which is a sheet of triangles
- * bent the way water bends light, and Galaxy, which is a scene the ship flies through. Anything that depends on the time is worked out here and handed
- * over in p[], already wrapped to a small range: the TV's uptime is too big a number for the GPU
- * to do smooth arithmetic on.
+ * The first four are one fragment shader each. Caustics, Fireplace and Galaxy are scenes with
+ * depth to them, built from a few pictures drawn each frame and thousands of small squares.
+ * Anything that depends on the time is worked out here and handed over in p[], already wrapped
+ * to a small range: the TV's uptime is too big a number for the GPU to do smooth arithmetic on.
  */
 final class Backdrop extends GLSurfaceView implements GLSurfaceView.Renderer {
     static final String[] NAMES = {"Ribbons", "Glow", "Contours", "Horizon", "Caustics", "Fireplace", "Galaxy"};
@@ -34,14 +34,19 @@ final class Backdrop extends GLSurfaceView implements GLSurfaceView.Renderer {
     // Soft ones are drawn at half the UI's size and scaled up. Thin lines need every pixel.
     private static final boolean[] FULL_SIZE = {false, false, true, false, true, false, true};
     private static final int W = 960, H = 540;
-    // The sheet of light in Caustics: this many squares, reaching a little past the screen's edges
+    // The sheet of light in Caustics: this many squares, reaching a little past the picture's edges
     private static final int SHEET_W = 300, SHEET_H = 170;
     private static final float SHEET_OVER = 0.12f;
     // How far the water bends the light. Red bends a little less than green, and blue a little more.
-    private static final float BEND = 0.82f, SPREAD = 0.015f;
-    // The waves in Caustics, as in its vertex shader: how many fit across the screen each way
-    private static final double[][] WAVES = {{5.1, 2.2}, {-3.4, 6.3}, {8.6, -4.9}, {-9.8, -7.4},
-            {2.9, 13.6}, {15.2, 6.1}, {-12.7, 14.9}, {19.5, -11.8}, {-22.3, -3.6}, {7.4, -24.1}};
+    private static final float BEND = 0.62f, SPREAD = 0.015f;
+    // The waves in Caustics, as in its vertex shader: how many fit across the picture each way
+    private static final int[][] WAVES = {{1, 1}, {-1, 2}, {2, -1}, {-2, -2}, {1, 3}, {3, 1}, {-2, 3}, {3, -2},
+            {-4, -1}, {1, -4}};
+    // The pictures that Caustics and Fireplace draw into each frame are this big, square
+    private static final int DRAWN = 512;
+    private static final int MOTES = 700, SPARKS = 240;
+    // How fast the swimmer in Caustics goes
+    private static final double SWIM = 0.07;
     private static final int GRAIN = 64;
     // Everything in the fire runs at this fraction of the speed it was first tuned at, which was too lively
     private static final double FIRE_PACE = 0.72;
@@ -201,64 +206,134 @@ final class Backdrop extends GLSurfaceView implements GLSurfaceView.Renderer {
             + "  gl_FragColor = finish(s);\n"
             + "}\n",
 
-            // Caustics: only the water itself. The light is drawn over it, see WATER_VERTEX.
+            // Caustics: under the sea. Light ripples over the sea bed, with open water above it
+            // and shafts of light coming down. The light itself is drawn by WATER_VERTEX.
+            // p: 0 how far the swimmer has got, 4-5 where dead ahead is on screen, 9-10 which
+            // shafts are lit
             ""
-            + "void main() {\n"
-            // Deep blue, lighter toward the top where the light comes in
-            + "  float up = 1.0 - uv.y;\n"
-            + "  gl_FragColor = finish(vec3(0.002, 0.020, 0.045) + vec3(0.0, 0.035, 0.06) * up * up);\n"
-            + "}\n",
-
-            // Fireplace: flames along the bottom, with embers under them and sparks above.
-            // p: 0-2 how far the coarse, medium and fine turbulence has risen, 4 its sideways drift,
-            // 6 a slow clock for the embers and the fire's height, 7-9 the sparks, 10 the flicker
-            ""
+            + "uniform sampler2D ripples;\n"
             + "float n(vec2 c) {\n"
             + "  vec2 f = fract(c);\n"
             + "  return texture2D(noise, (floor(c) + f * f * (3.0 - 2.0 * f) + 0.5) / 64.0).r;\n"
             + "}\n"
-            // Noise with finer noise layered on top, like the billows in smoke
-            + "float billow(vec2 c) {\n"
-            + "  return 0.5 * n(c) + 0.25 * n(c * 2.0 + 7.0) + 0.125 * n(c * 4.0 + 19.0) + 0.0625 * n(c * 8.0 + 3.0);\n"
+            + "void main() {\n"
+            // Where this is relative to dead ahead
+            + "  vec2 c = vec2((uv.x * 2.0 - 1.0 - p[4]) * ASPECT, 1.0 - uv.y * 2.0 - p[5]);\n"
+            + "  vec3 deep = vec3(0.008, 0.105, 0.200);\n"
+            // The sea bed, half a unit below the eye: how far ahead this bit of it is, and where on it
+            + "  float z = 0.30 / max(-c.y, 0.004);\n"
+            + "  vec2 at = vec2(c.x * z / 0.6, z + p[0]);\n"
+            // The light on it, and the same again much bigger and fainter, as from a longer swell
+            + "  vec3 lit = texture2D(ripples, at * 1.5, 0.8).rgb + 0.5 * texture2D(ripples, at * 0.47 + 0.31, 0.8).rgb;\n"
+            // Sand, combed into long ripples by the current
+            + "  float sand = 0.60 + 0.40 * n(vec2(at.x * 2.0 + 0.3 * sin(at.y * 3.0), at.y * 6.0));\n"
+            + "  vec3 bed = vec3(0.27, 0.56, 0.55) * sand * (0.32 + 2.0 * lit);\n"
+            // Water hides whatever is far off
+            + "  bed = mix(deep, bed, exp(-z * 0.24));\n"
+            // Open water above it, brighter towards the surface and brightest towards the sun
+            + "  vec2 sun = c - vec2(0.55, 1.25);\n"
+            + "  vec3 top = deep + vec3(0.02, 0.26, 0.30) * smoothstep(0.0, 1.3, c.y)\n"
+            + "      + vec3(0.10, 0.34, 0.34) * exp(-dot(sun, sun) * 0.9) * smoothstep(0.0, 0.5, c.y);\n"
+            + "  vec3 s = mix(bed, top, step(0.0, c.y));\n"
+            // Shafts of light from the surface. They fan out from the sun, somewhere above the screen,
+            // and a line across the light on the sea bed says which are bright.
+            + "  float fan = (c.x - 0.55) / (2.4 - c.y);\n"
+            + "  float shaft = texture2D(ripples, vec2(fan * 0.8, p[9]), 1.5).g * texture2D(ripples, vec2(fan * 0.31 + 0.5, p[10]), 1.0).g;\n"
+            + "  s += vec3(0.20, 0.62, 0.70) * shaft * (0.15 + 0.85 * smoothstep(-0.9, 0.9, c.y)) * 3.2;\n"
+            + "  gl_FragColor = finish(s);\n"
+            + "}\n",
+
+            // Fireplace: a log fire in the dark, with embers under it and its glow on the ground.
+            // The flames are drawn by FLAME_FRAGMENT, and this puts them in place.
+            // p: 6 a slow clock for the embers
+            ""
+            + "uniform sampler2D flames;\n"
+            + "float n(vec2 c) {\n"
+            + "  vec2 f = fract(c);\n"
+            + "  return texture2D(noise, (floor(c) + f * f * (3.0 - 2.0 * f) + 0.5) / 64.0).r;\n"
             + "}\n"
-            + "float spark(float x, float y, float columns, float phase) {\n"
-            + "  float col = floor(x * columns);\n"
-            + "  float r = texture2D(grain, vec2((col + 0.5) / 64.0, 0.008)).r;\n"
-            + "  float r2 = texture2D(grain, vec2((col + 0.5) / 64.0, 0.4)).r;\n"
-            + "  float life = fract(phase + r);\n"
-            + "  vec2 at = vec2((col + 0.5 + 0.35 * sin(life * 9.0 + r * 30.0)) / columns, 0.10 + life * (0.5 + 0.6 * r2));\n"
-            + "  vec2 d = (vec2(x, y) - at) * vec2(1.0, 0.45);\n"
-            + "  return step(0.45, r2) * (1.0 - life) * (1.0 - life) * exp(-dot(d, d) / 0.0000035);\n"
+            // Noise with no squares showing: three looks at the texture, each bigger and turned another way
+            + "float soft(vec2 c) {\n"
+            + "  return (texture2D(noise, c / 64.0).r\n"
+            + "      + texture2D(noise, vec2(c.x * 0.8 - c.y * 0.6, c.x * 0.6 + c.y * 0.8) * 1.7 / 64.0 + 0.37).r * 0.6\n"
+            + "      + texture2D(noise, vec2(c.x * 0.6 + c.y * 0.8, c.y * 0.6 - c.x * 0.8) * 3.1 / 64.0 + 0.71).r * 0.35) / 1.95;\n"
+            + "}\n"
+            // A log from a to b. Charred, lit along its top by the flames, with embers glowing where it's
+            // burned through.
+            + "vec4 wood(vec2 pt, vec2 a, vec2 b, float r, float seed, vec3 fire) {\n"
+            + "  vec2 ba = b - a, pa = pt - a;\n"
+            + "  float h = clamp(dot(pa, ba) / dot(ba, ba), 0.0, 1.0);\n"
+            + "  vec2 off = pa - ba * h;\n"
+            + "  float d = length(off);\n"
+            + "  float l = length(ba);\n"
+            // Not quite straight sided
+            + "  r *= 0.86 + 0.28 * n(vec2(h * l * 5.0 + seed, seed));\n"
+            + "  if (d > r) return vec4(0.0);\n"
+            + "  float across = dot(off, vec2(-ba.y, ba.x)) * sign(ba.x) / (l * r);\n"
+            // Where on the log this is, in the same units as the screen
+            + "  vec2 on = vec2(h * l, across * r) + seed;\n"
+            // Bark, with its grain running along the log
+            + "  float bark = smoothstep(0.25, 0.75, soft(on * vec2(40.0, 110.0)));\n"
+            // Patches that have burned through to embers, mostly underneath
+            + "  float burnt = smoothstep(0.62, 0.76, soft(on * vec2(14.0, 30.0) + 9.0) - 0.10 * across);\n"
+            + "  float round = sqrt(max(1.0 - across * across, 0.0));\n"
+            + "  vec3 col = vec3(0.040, 0.027, 0.022) * (0.35 + 1.3 * bark) * (0.25 + 0.75 * round);\n"
+            + "  col += fire * vec3(0.30, 0.17, 0.10) * (0.3 + 1.4 * bark) * round * smoothstep(-0.3, 1.0, across) * 0.09;\n"
+            + "  col += fire * vec3(0.9, 0.50, 0.25) * smoothstep(0.35, 1.0, across) * round * (0.5 + bark) * 0.07;\n"
+            + "  col += vec3(1.5, 0.34, 0.04) * burnt * (0.25 + 0.9 * texture2D(noise, vec2(on.x * 5.0, p[6] * 3.0) / 64.0).r)\n"
+            + "      * (0.35 + 0.9 * bark) * round * 0.8;\n"
+            + "  return vec4(col, smoothstep(r, r - 0.008, d));\n"
+            + "}\n"
+            // How much of the fire's light a log keeps off the ground at pt. It rests on the ground at a.
+            + "float under(vec2 pt, vec2 a, vec2 b, float r) {\n"
+            + "  vec2 ba = b - a, pa = pt + vec2(0.0, r + 0.02) - a;\n"
+            + "  float h = clamp(dot(pa, ba) / dot(ba, ba), 0.0, 1.0);\n"
+            + "  return smoothstep(r + 0.08, r * 0.3, length((pa - ba * h) * vec2(1.0, 1.7))) * (1.0 - h);\n"
             + "}\n"
             + "void main() {\n"
-            + "  float x = uv.x * ASPECT, y = 1.0 - uv.y;\n"
-            // Rising air pushes the flames about, more so the higher up they are
-            + "  vec2 push = vec2(billow(vec2(x * 1.8 + p[4], y * 1.3 - p[0])),\n"
-            + "      billow(vec2(x * 1.8 + 31.0 - p[4], y * 1.3 - p[0] + 17.0))) - 0.47;\n"
-            + "  vec2 at = vec2(x + push.x * (0.05 + 0.55 * y), y + push.y * 0.22 * y);\n"
-            // How high the fire reaches here. It's taller in some places, and that shifts about slowly.
-            + "  float tall = 0.13 + 0.62 * n(vec2(x * 1.1, p[6])) * n(vec2(x * 2.7 + 9.0, p[6] * 1.7 + 4.0));\n"
-            // Turbulence streaming upward, stretched tall, with thin licks riding on it
-            + "  float body = billow(vec2(at.x * 5.0, at.y * 1.7 - p[1]));\n"
-            + "  float lick = 1.0 - abs(2.0 * n(vec2(at.x * 14.0, at.y * 2.6 - p[2])) - 1.0);\n"
-            + "  float reach = body * 1.5 + lick * lick * 0.75;\n"
-            // Inside the flame up to where the turbulence lets it reach, fading out fast past that
-            + "  float f = clamp(1.0 - 1.9 * max(0.0, at.y / tall - reach + 0.3), 0.0, 1.0);\n"
-            + "  float fine = billow(vec2(at.x * 13.0 + 5.0, at.y * 5.0 - p[2] * 1.3));\n"
-            + "  float heat = f * f * (0.10 + 0.85 * body + 0.75 * fine * lick) * (1.0 - 0.3 * clamp(at.y / tall, 0.0, 1.0));\n"
-            // Deep red at the edges, through orange, to pale yellow where it's hottest
-            + "  float h3 = heat * heat * heat;\n"
-            + "  vec3 flame = vec3(1.45 * heat, 1.15 * h3, 0.55 * h3 * h3);\n"
-            + "  vec3 s = vec3(0.016, 0.006, 0.004);\n"
-            // The room lit by the fire, flickering a little
-            + "  s += vec3(0.30, 0.075, 0.018) * exp(-y * 2.9) * p[10];\n"
-            + "  s += flame;\n"
-            // Embers along the bottom, each pulsing at its own pace
-            + "  float ember = n(vec2(x * 21.0, y * 34.0)) * n(vec2(x * 7.0 + 5.0, p[6] * 3.0));\n"
-            + "  s += vec3(1.5, 0.34, 0.04) * ember * ember * 5.0 * smoothstep(0.06, 0.0, y);\n"
-            // Sparks drifting up
-            + "  float sp = spark(x, y, 9.0, p[7]) + spark(x + 0.37, y, 13.0, p[8]) + spark(x + 0.81, y, 17.0, p[9]);\n"
-            + "  s += vec3(1.7, 0.8, 0.25) * sp;\n"
+            // Where this is, from an eye a little above the middle of the screen
+            + "  vec2 c = vec2((uv.x * 2.0 - 1.0) * ASPECT, 0.8 - uv.y * 2.0);\n"
+            + "  const float BASE = -0.75;\n"
+            // The fire is drawn bigger than it was first laid out, about the middle of its base
+            + "  vec2 c0 = c;\n"
+            + "  c = vec2(c.x, c.y - BASE) / 1.4 + vec2(0.0, BASE);\n"
+            // The fire's light, taken from how much flame there is right now so everything flickers with it
+            + "  vec3 fire = min(texture2D(flames, vec2(0.5, 0.35), 9.0).rgb * 5.0, vec3(1.0, 0.6, 0.3)) + vec3(0.10, 0.03, 0.01);\n"
+            // Where in the fire's own picture this is
+            + "  vec2 in1 = vec2((c.x + 0.95) / 1.9, (c.y - BASE + 0.05) / 1.5);\n"
+            // Darkness, with the air around the fire glowing: widely and faintly, and brightly close in
+            + "  vec2 from = (c0 - vec2(0.0, BASE + 0.40)) * vec2(0.50, 0.70);\n"
+            + "  vec3 s = vec3(0.010, 0.005, 0.004) + fire * vec3(0.55, 0.20, 0.07) * exp(-dot(from, from) * 1.3) * 0.15;\n"
+            // The picture's bottom edge is the base of the fire, and nothing glows below that
+            + "  s += (texture2D(flames, in1, 6.0).rgb * 0.40 + texture2D(flames, in1, 4.0).rgb * 0.16) * smoothstep(-0.06, 0.10, in1.y);\n"
+            // The ground, seen nearly edge on, so the light on it is a wide, shallow pool. It falls off
+            // with distance from the fire, and the logs keep it off the ground beside them.
+            + "  float ground = smoothstep(0.0, 0.16, BASE + 0.16 - c.y);\n"
+            + "  vec2 away = vec2(c.x, (c.y - BASE + 0.02) * 3.2);\n"
+            + "  float shade = 1.0 - 0.85 * max(under(c, vec2(-0.52, BASE - 0.05), vec2(0.10, BASE + 0.15), 0.065),\n"
+            + "      under(c, vec2(0.56, BASE - 0.04), vec2(-0.02, BASE + 0.13), 0.060));\n"
+            + "  s += fire * vec3(0.50, 0.19, 0.06) * ground * shade * (0.70 + 0.60 * soft(c * vec2(14.0, 46.0)))\n"
+            + "      / (1.0 + 5.0 * dot(away, away)) * 0.42;\n"
+            + "  vec4 logAt = wood(c, vec2(-0.47, BASE + 0.05), vec2(0.50, BASE + 0.09), 0.085, 1.0, fire);\n"
+            + "  s = mix(s, logAt.rgb, logAt.a);\n"
+            // The flames hide what's behind them where they're thick
+            + "  vec3 flame = texture2D(flames, in1).rgb / 0.65 * smoothstep(0.0, 0.07, in1.y);\n"
+            + "  s = s * (1.0 - clamp(flame.r * 0.75, 0.0, 1.0)) + flame;\n"
+            // Embers heaped under where the logs cross, each lump glowing at its own pace
+            + "  vec2 heap = (c - vec2(0.03, BASE - 0.01)) / vec2(0.34, 0.085);\n"
+            + "  float bed = smoothstep(1.0, 0.25, dot(heap, heap));\n"
+            + "  if (bed > 0.0) {\n"
+            + "    float lump = smoothstep(0.44, 0.62, soft(c * vec2(40.0, 72.0)));\n"
+            + "    s = mix(s, vec3(0.030, 0.012, 0.008), bed * 0.8);\n"
+            + "    s += vec3(1.5, 0.34, 0.04) * lump * (0.30 + 0.80 * texture2D(noise, vec2(c.x * 9.0 + 5.0, c.y * 7.0 + p[6] * 3.0) / 64.0).r) * bed * 1.3;\n"
+            + "  }\n"
+            + "  logAt = wood(c, vec2(-0.52, BASE - 0.05), vec2(0.10, BASE + 0.15), 0.065, 5.0, fire);\n"
+            + "  s = mix(s, logAt.rgb, logAt.a);\n"
+            + "  logAt = wood(c, vec2(0.56, BASE - 0.04), vec2(-0.02, BASE + 0.13), 0.060, 9.0, fire);\n"
+            + "  s = mix(s, logAt.rgb, logAt.a);\n"
+            // Smaller flames in front of the logs: the same picture again, squeezed
+            + "  vec2 in2 = vec2(0.5 + (in1.x - 0.5) * 1.6 + 0.11, (c.y - BASE + 0.02) / 0.80);\n"
+            + "  s += texture2D(flames, in2).rgb / 0.65 * smoothstep(0.0, 0.30, in2.y) * step(in2.y, 1.0) * 0.55;\n"
             + "  gl_FragColor = finish(s);\n"
             + "}\n",
 
@@ -399,6 +474,7 @@ final class Backdrop extends GLSurfaceView implements GLSurfaceView.Renderer {
             + "attribute vec2 corner;\n"
             + "uniform float p[16];\n"
             + "uniform float light;\n"
+            + "uniform vec3 wash;\n"
             + "varying vec3 tint;\n"
             + "varying vec2 at;\n"
             + "varying float len;\n"
@@ -435,7 +511,7 @@ final class Backdrop extends GLSurfaceView implements GLSurfaceView.Renderer {
             + "  len = l / r;\n"
             + "  at = vec2((corner.x * 0.5 + 0.5) * (len + 2.0) - 1.0, corner.y);\n"
             // A long streak is the same light spread thinner
-            + "  tint = hue * b * light / (1.0 + 0.05 * len);\n"
+            + "  tint = hue * wash * b * light / (1.0 + 0.05 * len);\n"
             + "  gl_Position = vec4(pt.x / ASPECT + p[4], pt.y + p[5], 0.0, 1.0);\n"
             + "}\n";
 
@@ -453,41 +529,41 @@ final class Backdrop extends GLSurfaceView implements GLSurfaceView.Renderer {
 
     // Light on the floor of a pool. A flat sheet of light goes through the water's surface, and
     // each corner of each triangle lands wherever the waves above it send it.
-    // p: 0-9 how far along each wave is
+    // w: how far along each wave is
     private static final String WATER_VERTEX = ""
             + "attribute vec2 pos;\n"
-            + "uniform float p[16];\n"
+            + "uniform float w[10];\n"
             + "uniform float bend;\n"
             + "varying float bright;\n"
-            + "const float ASPECT = 1.7778;\n"
             // One wave on the surface: adds its slope to g and its curvature to c (xx, yy, xy)
             + "void wave(vec2 q, vec2 k, float amp, float phase, inout vec2 g, inout vec3 c) {\n"
+            + "  k *= 6.2832;\n"
             + "  float a = dot(q, k) + phase;\n"
             + "  g += amp * cos(a) * k;\n"
             + "  float s = -amp * sin(a);\n"
             + "  c += s * vec3(k.x * k.x, k.y * k.y, k.x * k.y);\n"
             + "}\n"
             + "void main() {\n"
-            // The sheet of light before it meets the water. It's a little bigger than the screen.
-            + "  vec2 q = vec2(pos.x * ASPECT, pos.y);\n"
+            // The sheet of light before it meets the water. Every wave fits a whole number of times
+            // across the picture, so the picture can be laid side by side with itself.
             + "  vec2 g = vec2(0.0);\n"
             + "  vec3 c = vec3(0.0);\n"
-            + "  wave(q, vec2(5.1, 2.2), 0.0100, p[0], g, c);\n"
-            + "  wave(q, vec2(-3.4, 6.3), 0.0085, p[1], g, c);\n"
-            + "  wave(q, vec2(8.6, -4.9), 0.0052, p[2], g, c);\n"
-            + "  wave(q, vec2(-9.8, -7.4), 0.0040, p[3], g, c);\n"
-            + "  wave(q, vec2(2.9, 13.6), 0.0032, p[4], g, c);\n"
-            + "  wave(q, vec2(15.2, 6.1), 0.0026, p[5], g, c);\n"
-            + "  wave(q, vec2(-12.7, 14.9), 0.0019, p[6], g, c);\n"
-            + "  wave(q, vec2(19.5, -11.8), 0.0015, p[7], g, c);\n"
-            + "  wave(q, vec2(-22.3, -3.6), 0.0013, p[8], g, c);\n"
-            + "  wave(q, vec2(7.4, -24.1), 0.0011, p[9], g, c);\n"
+            + "  wave(pos, vec2(1.0, 1.0), 0.0063, w[0], g, c);\n"
+            + "  wave(pos, vec2(-1.0, 2.0), 0.0030, w[1], g, c);\n"
+            + "  wave(pos, vec2(2.0, -1.0), 0.0030, w[2], g, c);\n"
+            + "  wave(pos, vec2(-2.0, -2.0), 0.0021, w[3], g, c);\n"
+            + "  wave(pos, vec2(1.0, 3.0), 0.0018, w[4], g, c);\n"
+            + "  wave(pos, vec2(3.0, 1.0), 0.0018, w[5], g, c);\n"
+            + "  wave(pos, vec2(-2.0, 3.0), 0.0014, w[6], g, c);\n"
+            + "  wave(pos, vec2(3.0, -2.0), 0.0014, w[7], g, c);\n"
+            + "  wave(pos, vec2(-4.0, -1.0), 0.00104, w[8], g, c);\n"
+            + "  wave(pos, vec2(1.0, -4.0), 0.00104, w[9], g, c);\n"
             // Each ray is bent by the slope of the water where it goes in
-            + "  vec2 landed = q + bend * g;\n"
+            + "  vec2 landed = pos + bend * g;\n"
             // Where the rays crowd together the floor is brighter, by exactly how much they were squeezed
             + "  float squeeze = (1.0 + bend * c.x) * (1.0 + bend * c.y) - bend * bend * c.z * c.z;\n"
             + "  bright = 1.0 / max(abs(squeeze), 0.07);\n"
-            + "  gl_Position = vec4(landed.x / ASPECT * 2.0 - 1.0, 1.0 - landed.y * 2.0, 0.0, 1.0);\n"
+            + "  gl_Position = vec4(landed * 2.0 - 1.0, 0.0, 1.0);\n"
             + "}\n";
 
     private static final String WATER_FRAGMENT = ""
@@ -498,17 +574,96 @@ final class Backdrop extends GLSurfaceView implements GLSurfaceView.Renderer {
             + "  gl_FragColor = vec4(tint * bright, 1.0);\n"
             + "}\n";
 
+    // The flames, in a picture of just the part of the screen the fire is in.
+    // p: 0-2 how far the coarse, medium and fine turbulence has risen, 4 its sideways drift,
+    // 6 a slow clock for the fire's height
+    private static final String FLAME_FRAGMENT = ""
+            + "float n(vec2 c) {\n"
+            + "  vec2 f = fract(c);\n"
+            + "  return texture2D(noise, (floor(c) + f * f * (3.0 - 2.0 * f) + 0.5) / 64.0).r;\n"
+            + "}\n"
+            // Noise with finer noise layered on top, like the billows in smoke
+            + "float billow(vec2 c) {\n"
+            + "  return 0.5 * n(c) + 0.25 * n(c * 2.0 + 7.0) + 0.125 * n(c * 4.0 + 19.0) + 0.0625 * n(c * 8.0 + 3.0);\n"
+            + "}\n"
+            + "void main() {\n"
+            // This picture is only the part of the screen the fire is in
+            + "  float x = uv.x * 0.95 + 0.4, y = max((1.0 - uv.y) * 0.75 - 0.025, 0.0);\n"
+            // Rising air pushes the flames about, more so the higher up they are
+            + "  vec2 push = vec2(billow(vec2(x * 1.8 + p[4], y * 1.3 - p[0])),\n"
+            + "      billow(vec2(x * 1.8 + 31.0 - p[4], y * 1.3 - p[0] + 17.0))) - 0.47;\n"
+            + "  vec2 at = vec2(x + push.x * (0.05 + 0.55 * y), y + push.y * 0.22 * y);\n"
+            // How high the fire reaches here. It's a mound, tallest over the middle of the logs, and
+            // taller in some places than others in a way that shifts about slowly.
+            + "  float across = (uv.x - 0.5) / 0.43;\n"
+            + "  float mound = clamp(1.0 - across * across, 0.0, 1.0);\n"
+            + "  float tall = (0.20 + 0.58 * n(vec2(x * 1.1, p[6])) * n(vec2(x * 2.7 + 9.0, p[6] * 1.7 + 4.0))) * mound * (0.45 + 0.55 * mound);\n"
+            + "  float high = at.y / max(tall, 0.001);\n"
+            // Turbulence streaming upward, stretched tall, with thin licks riding on it
+            + "  float body = billow(vec2(at.x * 5.0, at.y * 1.7 - p[1]));\n"
+            + "  float lick = 1.0 - abs(2.0 * n(vec2(at.x * 14.0, at.y * 2.6 - p[2])) - 1.0);\n"
+            + "  float reach = body * 1.5 + lick * lick * 0.75;\n"
+            // Inside the flame up to where the turbulence lets it reach, fading out fast past that
+            + "  float f = clamp(1.0 - 1.9 * max(0.0, high - reach + 0.3), 0.0, 1.0) * smoothstep(0.74, 0.60, y) * smoothstep(0.0, 0.55, mound);\n"
+            + "  float fine = billow(vec2(at.x * 13.0 + 5.0, at.y * 5.0 - p[2] * 1.3));\n"
+            + "  float heat = f * f * (0.10 + 0.85 * body + 0.75 * fine * lick) * (1.0 - 0.3 * clamp(high, 0.0, 1.0));\n"
+            // Deep red at the edges, through orange, to pale yellow where it's hottest
+            + "  float h3 = heat * heat * heat;\n"
+            + "  gl_FragColor = vec4(vec3(1.45 * heat, 1.15 * h3, 0.55 * h3 * h3) * 0.65, 1.0);\n"
+            + "}\n";
+
+    // One spark. spark: where along the fire it starts, how high it gets, when in the cycle it
+    // sets off, and a random number. corner: which corner of its streak this is.
+    // p: 7 how far through the cycle things are, 11 the size of a pixel
+    private static final String SPARK_VERTEX = ""
+            + "attribute vec4 spark;\n"
+            + "attribute vec2 corner;\n"
+            + "uniform float p[16];\n"
+            + "uniform float light;\n"
+            + "varying vec3 tint;\n"
+            + "varying vec2 at;\n"
+            + "varying float len;\n"
+            + "const float ASPECT = 1.7778;\n"
+            // Where the spark has got to. It goes up fast at first, slows, and sways as it goes.
+            + "vec2 where(float age) {\n"
+            + "  float up = spark.y * (1.0 - (1.0 - age) * (1.0 - age));\n"
+            + "  float sway = 0.09 * sin(age * 9.0 + spark.w * 40.0) + 0.7 * (spark.w - 0.5);\n"
+            + "  return vec2(spark.x + sway * age, 0.07 + up) * 1.4 + vec2(0.0, -0.75);\n"
+            + "}\n"
+            + "void main() {\n"
+            + "  float age = fract(p[7] + spark.z);\n"
+            // Where it is now, and where it was a moment ago. The streak joins the two.
+            + "  vec2 head = where(age), tail = where(max(age - 0.010, 0.0));\n"
+            + "  vec2 along = head - tail;\n"
+            + "  float l = length(along);\n"
+            + "  vec2 dir = l > 0.00001 ? along / l : vec2(0.0, 1.0);\n"
+            + "  float r = p[11] * (1.0 + 1.3 * fract(spark.w * 17.0));\n"
+            + "  vec2 pt = mix(tail, head, corner.x * 0.5 + 0.5) + dir * corner.x * r + vec2(-dir.y, dir.x) * corner.y * r;\n"
+            + "  len = l / r;\n"
+            + "  at = vec2((corner.x * 0.5 + 0.5) * (len + 2.0) - 1.0, corner.y);\n"
+            // They cool from yellow to red as they go, and wink out
+            + "  float left = 1.0 - age;\n"
+            + "  tint = mix(vec3(1.0, 0.36, 0.06), vec3(1.0, 0.86, 0.50), left * left) * left * left * 2.2 * light;\n"
+            + "  gl_Position = vec4(pt.x / ASPECT, pt.y + 0.2, 0.0, 1.0);\n"
+            + "}\n";
+
     private final float light;
     private final FloatBuffer quad;
-    private static final String[] UNIFORMS = {"base", "one", "two", "edge", "light", "grainScale", "p", "noise"};
+    private static final String[] UNIFORMS = {"base", "one", "two", "edge", "light", "grainScale", "p", "noise", "ripples",
+            "flames"};
     private final int[] programs = new int[NAMES.length]; // 0 until built, -1 if it wouldn't build
     private final int[][] at = new int[NAMES.length][UNIFORMS.length];
     private int water; // the program for the light in Caustics. 0 until built, -1 if it wouldn't build
-    private int waterP, waterBend, waterTint;
+    private int waterW, waterBend, waterTint, ripplesInto;
     private final int[] sheet = new int[2];
+    private int[] moteQuads;
+    private final float[] waves = new float[WAVES.length];
+    private int fire; // the program for the flames in Fireplace, likewise
+    private int fireP, fireNoise, flamesInto, spark, sparkP, sparkLight;
+    private int[] sparkQuads;
     private int scene; // what Galaxy needs besides its shader. 0 until made, -1 if it couldn't be
     private int blend, cloud, star, cloudsInto;
-    private int blendClouds, cloudP, cloudLight, cloudPuffs, starP, starLight;
+    private int blendClouds, cloudP, cloudLight, cloudPuffs, starP, starLight, starWash;
     private int[] cloudQuads, starQuads;
     private float[] cloudAhead;
     private final float[] p = new float[16];
@@ -542,6 +697,8 @@ final class Backdrop extends GLSurfaceView implements GLSurfaceView.Renderer {
     public void onSurfaceCreated(GL10 gl, EGLConfig config) {
         for (int i = 0; i < programs.length; i++) programs[i] = 0;
         water = 0;
+        fire = 0;
+        star = 0;
         scene = 0;
         GLES20.glVertexAttribPointer(0, 2, GLES20.GL_FLOAT, false, 0, quad);
         GLES20.glEnableVertexAttribArray(0);
@@ -604,6 +761,8 @@ final class Backdrop extends GLSurfaceView implements GLSurfaceView.Renderer {
             case GALAXY: galaxy(t); break;
             default: ribbons(t);
         }
+        if (style == CAUSTICS) ripples();
+        if (style == FIREPLACE) flames();
         if (style == GALAXY) {
             if (scene == 0) scene = scene();
             if (scene > 0) clouds();
@@ -617,8 +776,17 @@ final class Backdrop extends GLSurfaceView implements GLSurfaceView.Renderer {
         GLES20.glUniform2f(u[5], width / (float) GRAIN, height / (float) GRAIN);
         GLES20.glUniform1fv(u[6], p.length, p, 0);
         GLES20.glUniform1i(u[7], 1);
+        GLES20.glUniform1i(u[8], 4);
+        GLES20.glUniform1i(u[9], 5);
         GLES20.glDrawArrays(GLES20.GL_TRIANGLE_STRIP, 0, 4);
-        if (style == CAUSTICS) water();
+        // Motes drifting in the water, and sparks off the fire
+        if (style == CAUSTICS && water > 0) stars(moteQuads, 0, MOTES, 0.28f, 0.44f, 0.50f);
+        if (style == FIREPLACE && fire > 0) {
+            GLES20.glUseProgram(spark);
+            GLES20.glUniform1fv(sparkP, p.length, p, 0);
+            GLES20.glUniform1f(sparkLight, light);
+            dots(sparkQuads, 0, SPARKS);
+        }
         if (style == GALAXY && scene > 0) sky();
     }
 
@@ -627,14 +795,11 @@ final class Backdrop extends GLSurfaceView implements GLSurfaceView.Renderer {
         int puffs = build(VERTEX, SHARED + PUFF_FRAGMENT, "Puffs", "pos");
         blend = build(VERTEX, SHARED + BLEND_FRAGMENT, "Blend", "pos");
         cloud = build(CLOUD_VERTEX, CLOUD_FRAGMENT, "Cloud", "cloud", "look", "paint");
-        star = build(STAR_VERTEX, STAR_FRAGMENT, "Star", "star", "corner");
-        if (puffs < 0 || blend < 0 || cloud < 0 || star < 0) return -1;
+        if (puffs < 0 || blend < 0 || cloud < 0) return -1;
         blendClouds = GLES20.glGetUniformLocation(blend, "clouds");
         cloudP = GLES20.glGetUniformLocation(cloud, "p");
         cloudLight = GLES20.glGetUniformLocation(cloud, "light");
         cloudPuffs = GLES20.glGetUniformLocation(cloud, "puffs");
-        starP = GLES20.glGetUniformLocation(star, "p");
-        starLight = GLES20.glGetUniformLocation(star, "light");
 
         int painted = picture(2, PUFFS, PUFFS);
         cloudsInto = picture(3, CLOUDS_W, CLOUDS_H);
@@ -809,27 +974,43 @@ final class Backdrop extends GLSurfaceView implements GLSurfaceView.Renderer {
 
     /** Over the far sky already drawn: the fixed stars, then the clouds, then the stars going past. */
     private void sky() {
-        stars(0, FIXED);
+        stars(starQuads, 0, FIXED, 1, 1, 1);
+        GLES20.glEnable(GLES20.GL_BLEND);
         GLES20.glBlendFunc(GLES20.GL_ONE, GLES20.GL_ONE_MINUS_SRC_ALPHA);
         GLES20.glUseProgram(blend);
         GLES20.glUniform1i(blendClouds, 3);
         GLES20.glDrawArrays(GLES20.GL_TRIANGLE_STRIP, 0, 4);
-        stars(FIXED, FLY);
         GLES20.glDisable(GLES20.GL_BLEND);
+        stars(starQuads, FIXED, FLY, 1, 1, 1);
     }
 
-    private void stars(int from, int count) {
-        GLES20.glEnable(GLES20.GL_BLEND);
-        GLES20.glBlendFunc(GLES20.GL_ONE, GLES20.GL_ONE);
+    /** Stars, or anything else that's a point of light at some depth, tinted by r, g and b. */
+    private void stars(int[] quads, int from, int count, float r, float g, float b) {
+        if (star == 0) {
+            star = build(STAR_VERTEX, STAR_FRAGMENT, "Star", "star", "corner");
+            starP = GLES20.glGetUniformLocation(star, "p");
+            starLight = GLES20.glGetUniformLocation(star, "light");
+            starWash = GLES20.glGetUniformLocation(star, "wash");
+        }
+        if (star < 0) return;
         GLES20.glUseProgram(star);
         GLES20.glUniform1fv(starP, p.length, p, 0);
         GLES20.glUniform1f(starLight, light);
-        GLES20.glBindBuffer(GLES20.GL_ARRAY_BUFFER, starQuads[0]);
-        GLES20.glBindBuffer(GLES20.GL_ELEMENT_ARRAY_BUFFER, starQuads[1]);
+        GLES20.glUniform3f(starWash, r, g, b);
+        dots(quads, from, count);
+    }
+
+    /** Adds the light of some of the squares in a buffer from quads() to the screen. */
+    private void dots(int[] quads, int from, int count) {
+        GLES20.glEnable(GLES20.GL_BLEND);
+        GLES20.glBlendFunc(GLES20.GL_ONE, GLES20.GL_ONE);
+        GLES20.glBindBuffer(GLES20.GL_ARRAY_BUFFER, quads[0]);
+        GLES20.glBindBuffer(GLES20.GL_ELEMENT_ARRAY_BUFFER, quads[1]);
         GLES20.glEnableVertexAttribArray(1);
         GLES20.glVertexAttribPointer(0, 4, GLES20.GL_FLOAT, false, 24, 0);
         GLES20.glVertexAttribPointer(1, 2, GLES20.GL_FLOAT, false, 24, 16);
         GLES20.glDrawElements(GLES20.GL_TRIANGLES, count * 6, GLES20.GL_UNSIGNED_SHORT, from * 12);
+        GLES20.glDisable(GLES20.GL_BLEND);
         usual();
     }
 
@@ -841,18 +1022,57 @@ final class Backdrop extends GLSurfaceView implements GLSurfaceView.Renderer {
         GLES20.glVertexAttribPointer(0, 2, GLES20.GL_FLOAT, false, 0, quad);
     }
 
-    /** Adds the light to the water already drawn, once each for red, green and blue. */
-    private void water() {
+    /** A picture() that Caustics or Fireplace draws into every frame, and reads back blurred. */
+    private static int blurry(int unit, int wrap) {
+        int into = picture(unit, DRAWN, DRAWN);
+        GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_MIN_FILTER, GLES20.GL_LINEAR_MIPMAP_LINEAR);
+        GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_WRAP_S, wrap);
+        GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_WRAP_T, wrap);
+        GLES20.glGenerateMipmap(GLES20.GL_TEXTURE_2D);
+        GLES20.glActiveTexture(GLES20.GL_TEXTURE0);
+        return into;
+    }
+
+    /** Makes the smaller, blurrier copies of a picture from blurry() once it's been drawn. */
+    private void drawn(int unit) {
+        GLES20.glActiveTexture(GLES20.GL_TEXTURE0 + unit);
+        GLES20.glGenerateMipmap(GLES20.GL_TEXTURE_2D);
+        GLES20.glActiveTexture(GLES20.GL_TEXTURE0);
+        GLES20.glBindFramebuffer(GLES20.GL_FRAMEBUFFER, 0);
+        GLES20.glViewport(0, 0, width, height);
+    }
+
+    /** Draws the light that falls on the sea bed into its own picture: red, then green, then blue. */
+    private void ripples() {
         if (water == 0) {
             water = build(WATER_VERTEX, WATER_FRAGMENT, "Water", "pos");
-            waterP = GLES20.glGetUniformLocation(water, "p");
+            waterW = GLES20.glGetUniformLocation(water, "w");
             waterBend = GLES20.glGetUniformLocation(water, "bend");
             waterTint = GLES20.glGetUniformLocation(water, "tint");
             sheet();
+            // The picture repeats, so the sea bed can go on forever
+            ripplesInto = blurry(4, GLES20.GL_REPEAT);
+            if (water > 0 && ripplesInto == 0) water = -1;
+            Random random = new Random(11);
+            float[] rows = new float[MOTES * 4];
+            for (int i = 0; i < MOTES; i++) {
+                rows[i * 4] = (random.nextFloat() * 2 - 1) * 5;
+                rows[i * 4 + 1] = -0.42f + random.nextFloat() * 3.2f; // from just off the sea bed up
+                rows[i * 4 + 2] = random.nextFloat();
+                rows[i * 4 + 3] = random.nextFloat();
+            }
+            moteQuads = quads(rows, 4);
         }
-        if (water < 0) return;
+        if (water < 0) {
+            GLES20.glBindFramebuffer(GLES20.GL_FRAMEBUFFER, 0);
+            return;
+        }
+        GLES20.glBindFramebuffer(GLES20.GL_FRAMEBUFFER, ripplesInto);
+        GLES20.glViewport(0, 0, DRAWN, DRAWN);
+        GLES20.glClearColor(0, 0, 0, 1);
+        GLES20.glClear(GLES20.GL_COLOR_BUFFER_BIT);
         GLES20.glUseProgram(water);
-        GLES20.glUniform1fv(waterP, p.length, p, 0);
+        GLES20.glUniform1fv(waterW, waves.length, waves, 0);
         GLES20.glBindBuffer(GLES20.GL_ARRAY_BUFFER, sheet[0]);
         GLES20.glBindBuffer(GLES20.GL_ELEMENT_ARRAY_BUFFER, sheet[1]);
         GLES20.glVertexAttribPointer(0, 2, GLES20.GL_FLOAT, false, 0, 0);
@@ -861,16 +1081,49 @@ final class Backdrop extends GLSurfaceView implements GLSurfaceView.Renderer {
         for (int i = 0; i < 3; i++) {
             GLES20.glColorMask(i == 0, i == 1, i == 2, false);
             GLES20.glUniform1f(waterBend, BEND * (1 + SPREAD * (i - 1)));
-            GLES20.glUniform3f(waterTint, i == 0 ? 0.045f * light : 0, i == 1 ? 0.150f * light : 0,
-                    i == 2 ? 0.185f * light : 0);
+            GLES20.glUniform3f(waterTint, i == 0 ? 0.16f : 0, i == 1 ? 0.16f : 0, i == 2 ? 0.16f : 0);
             GLES20.glDrawElements(GLES20.GL_TRIANGLES, SHEET_W * SHEET_H * 6, GLES20.GL_UNSIGNED_SHORT, 0);
         }
-        // Back to how the other backgrounds expect things
+        // Back to how everything else expects things
         GLES20.glColorMask(true, true, true, true);
         GLES20.glDisable(GLES20.GL_BLEND);
-        GLES20.glBindBuffer(GLES20.GL_ARRAY_BUFFER, 0);
-        GLES20.glBindBuffer(GLES20.GL_ELEMENT_ARRAY_BUFFER, 0);
-        GLES20.glVertexAttribPointer(0, 2, GLES20.GL_FLOAT, false, 0, quad);
+        usual();
+        drawn(4);
+    }
+
+    /** Draws the flames into their own picture. */
+    private void flames() {
+        if (fire == 0) {
+            fire = build(VERTEX, SHARED + FLAME_FRAGMENT, "Flames", "pos");
+            spark = build(SPARK_VERTEX, STAR_FRAGMENT, "Spark", "spark", "corner");
+            fireP = GLES20.glGetUniformLocation(fire, "p");
+            fireNoise = GLES20.glGetUniformLocation(fire, "noise");
+            sparkP = GLES20.glGetUniformLocation(spark, "p");
+            sparkLight = GLES20.glGetUniformLocation(spark, "light");
+            flamesInto = blurry(5, GLES20.GL_CLAMP_TO_EDGE);
+            if (fire > 0 && (spark < 0 || flamesInto == 0)) fire = -1;
+            Random random = new Random(5);
+            float[] rows = new float[SPARKS * 4];
+            for (int i = 0; i < SPARKS; i++) {
+                rows[i * 4] = bell(random) * 0.22f; // most start near the middle of the fire
+                float high = random.nextFloat();
+                rows[i * 4 + 1] = 0.45f + 1.25f * high * high; // and few get far
+                rows[i * 4 + 2] = random.nextFloat();
+                rows[i * 4 + 3] = random.nextFloat();
+            }
+            sparkQuads = quads(rows, 4);
+        }
+        if (fire < 0) {
+            GLES20.glBindFramebuffer(GLES20.GL_FRAMEBUFFER, 0);
+            return;
+        }
+        GLES20.glBindFramebuffer(GLES20.GL_FRAMEBUFFER, flamesInto);
+        GLES20.glViewport(0, 0, DRAWN, DRAWN);
+        GLES20.glUseProgram(fire);
+        GLES20.glUniform1fv(fireP, p.length, p, 0);
+        GLES20.glUniform1i(fireNoise, 1);
+        GLES20.glDrawArrays(GLES20.GL_TRIANGLE_STRIP, 0, 4);
+        drawn(5);
     }
 
     /** The sheet of light, as a grid of squares each cut into two triangles. */
@@ -960,8 +1213,21 @@ final class Backdrop extends GLSurfaceView implements GLSurfaceView.Renderer {
     /** Long waves roll slower than short ones, as they do on real water. */
     private void caustics(double t) {
         for (int i = 0; i < WAVES.length; i++) {
-            p[i] = turn(i * 1.9, 0.10 * Math.sqrt(Math.hypot(WAVES[i][0], WAVES[i][1])), t);
+            waves[i] = turn(i * 1.9, 0.10 * Math.sqrt(2 * Math.PI * Math.hypot(WAVES[i][0], WAVES[i][1])), t);
         }
+        // The sand's pattern repeats every 32, and the light's fits into that a whole number of times
+        p[0] = (float) (t * SWIM % 32);
+        p[1] = (float) (t * SWIM / 2.5 % 1);
+        p[2] = 1;
+        p[3] = 0;
+        // The swimmer bobs and looks about a little
+        p[4] = (float) (0.03 * Math.sin(t * 0.11));
+        p[5] = (float) (0.32 + 0.02 * Math.sin(t * 0.17 + 1));
+        p[6] = 2f / height;
+        p[7] = 0.002f;
+        p[8] = turn(0, 1.3, t);
+        p[9] = (float) (t * 0.004 % 1);
+        p[10] = (float) ((t * 0.0027 + 0.4) % 1);
     }
 
     /** The noise repeats every GRAIN, so anything that scrolls through it can wrap there. */
@@ -972,11 +1238,8 @@ final class Backdrop extends GLSurfaceView implements GLSurfaceView.Renderer {
         p[2] = (float) (t * 2.3 % GRAIN);
         p[4] = (float) (t * 0.03 % GRAIN);
         p[6] = (float) (t * 0.12 % GRAIN);
-        p[7] = (float) (t * 0.07 % 1);
-        p[8] = (float) (t * 0.10 % 1);
-        p[9] = (float) (t * 0.14 % 1);
-        p[10] = (float) (0.85 + 0.08 * Math.sin(t * 5.3) + 0.05 * Math.sin(t * 8.9 + 1)
-                + 0.04 * Math.sin(t * 2.1 + 2));
+        p[7] = (float) (t / 6 % 1); // a spark lasts this many seconds
+        p[11] = 2f / height;
     }
 
     /** The ship's heading wanders a little, so everything slowly rolls and swings about. */
