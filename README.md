@@ -54,26 +54,51 @@ All of them except `snapshot.sh` take `-n` for a dry run.
 
 Up to eight apps, the time and date, and buttons for inputs, all apps and settings. It has no network access, and uses each app's own artwork from the TV.
 
-There are six moving backgrounds. Four change color with the time of day: Ribbons (two bands of light that ripple), Glow (soft pools of color that drift and merge), Contours (the contour lines of a slowly shifting landscape) and Horizon (hills under a sun or moon that follows the clock). Caustics (light on the floor of a pool) and Fireplace keep their own colors. Hold Home on the remote for the launcher's options and pick one. Holding OK on the settings button opens the same options.
+### Backgrounds
 
-The screensaver is a dim version of whichever background you picked, with a drifting clock. Everything moves slowly so nothing burns in. It starts after whatever idle time the TV is already set to.
+Six of them, all moving. Hold Home on the remote for the launcher's options and pick one. Holding OK on the settings button opens the same options.
 
-Hold OK on an app to move, replace or remove it. With fewer than eight there's a + tile for adding one. Hold OK in the all apps list to put an app on the home screen, take it off or uninstall it.
+| Background | What it is | Colors |
+|---|---|---|
+| Ribbons | Two bands of light that ripple | Follow the time of day |
+| Glow | Soft pools of color that drift and merge | Follow the time of day |
+| Contours | The contour lines of a slowly shifting landscape | Follow the time of day |
+| Horizon | Hills under a sun or moon that follows the clock | Follow the time of day |
+| Caustics | Light on the floor of a pool | Its own |
+| Fireplace | Flames along the bottom | Its own |
 
-It starts with the apps in `launcher/res/values/apps.xml`, minus any the TV doesn't have. Once you change something on the TV, its own list is used and that file is ignored.
+### Screensaver
 
-Building needs a JDK (17+) and the Android SDK, but not Gradle: `sdkmanager "build-tools;35.0.1" "platforms;android-35"`
+- A dim version of whichever background you picked, with a drifting clock
+- Everything moves slowly so nothing burns in
+- Starts after whatever idle time the TV is already set to
 
-Google's launcher claims Home at a priority normal apps can't match, and Google's setup app (`setupwraith`) is next in line. So the installer turns both off, which frees ~100 MB of RAM and means Google's home screen never loads. `--remove` turns them back on.
+### Arranging apps
+
+- Hold OK on an app to move, replace or remove it
+- With fewer than eight there's a + tile for adding one
+- Hold OK in the all apps list to put an app on the home screen, take it off or uninstall it
+- It starts with the apps in `launcher/res/values/apps.xml`, minus any the TV doesn't have. Once you change something on the TV, its own list is used and that file is ignored
+
+### Building
+
+Needs a JDK (17+) and the Android SDK, but not Gradle:
+
+```bash
+sdkmanager "build-tools;35.0.1" "platforms;android-35"
+```
+
+`launcher/signing.keystore` is created on first build and gitignored. If you lose it the installer just replaces the app, which holds no data.
+
+### What the installer changes
+
+Google's launcher claims Home at a priority normal apps can't match, and Google's setup app (`setupwraith`) is next in line. So the installer turns both off, which frees ~100 MB of RAM and means Google's home screen never loads. `--remove` turns them back on. `restore.sh` doesn't touch the launcher, so use `--remove` for that.
 
 - Android forgets any Wi-Fi network the setup app saved when it's turned off, and `--remove` doesn't bring it back. The installer checks first: if that would include the network you're using, it leaves both apps on and tells you
 - With both left on, the launcher still works. You may see Google's screen for a moment at boot, and it doesn't save any RAM
 - Google's launcher also handled the remote's Settings button, so an accessibility service in the app does that now, along with Home. It ignores other buttons and can't read the screen
 - Holding Home no longer opens Google's quick settings
 - Casting and the remote's buttons still work on the TV this was built for. Some people report casting stops working with the setup app off, so check it on yours
-- `launcher/signing.keystore` is created on first build and gitignored. If you lose it the installer just replaces the app, which holds no data
-
-`restore.sh` doesn't touch the launcher. Use `--remove`.
 
 ## Groups
 
