@@ -1,8 +1,10 @@
 package com.cleanmytv.launcher;
 
 import android.app.Activity;
+import android.content.BroadcastReceiver;
 import android.content.Context;
 import android.content.Intent;
+import android.content.IntentFilter;
 import android.content.SharedPreferences;
 import android.content.pm.ApplicationInfo;
 import android.content.pm.PackageInfo;
@@ -68,6 +70,15 @@ public final class HomeActivity extends Activity {
     private List<Tile> before;
     private int[] slotX, slotY;
 
+    // A random background changes as the TV goes to sleep, so the new one is there when it wakes
+    private final BroadcastReceiver asleep = new BroadcastReceiver() {
+        @Override
+        public void onReceive(Context c, Intent intent) {
+            Backdrop.roll(c);
+            sky.show(Backdrop.saved(c));
+        }
+    };
+
     @Override
     protected void onCreate(Bundle state) {
         super.onCreate(state);
@@ -77,8 +88,10 @@ public final class HomeActivity extends Activity {
         root.setClipChildren(false);
         setContentView(root);
 
+        Backdrop.roll(this);
         sky = new Backdrop(this, 1);
         root.addView(sky, new FrameLayout.LayoutParams(-1, -1));
+        registerReceiver(asleep, new IntentFilter(Intent.ACTION_SCREEN_OFF));
 
         // Darkens the backdrop, most of all behind the tiles. Covering the backdrop's surface also
         // stops Android cutting off views that move over it (see ClockDream)
@@ -143,6 +156,12 @@ public final class HomeActivity extends Activity {
         root.addView(hint, lp);
 
         wantOptions = OPTIONS.equals(getIntent().getAction());
+    }
+
+    @Override
+    protected void onDestroy() {
+        unregisterReceiver(asleep);
+        super.onDestroy();
     }
 
     @Override
@@ -534,19 +553,24 @@ public final class HomeActivity extends Activity {
         stopPlacing();
         closeOverlays();
         LinearLayout list = column();
-        list.addView(line("Background: " + Backdrop.NAMES[Backdrop.saved(this)], true, this::showBackdrops));
+        int choice = Backdrop.choice(this);
+        list.addView(line("Background: " + (choice == Backdrop.RANDOM ? "Random" : Backdrop.NAMES[choice]), true,
+                this::showBackdrops));
         list.addView(line("TV settings", true, () -> open(this, new Intent(Settings.ACTION_SETTINGS))));
         showOverlay("Launcher options", null, list);
     }
 
     /** Each background shows behind the list as you move over it. */
     private void showBackdrops() {
-        int saved = Backdrop.saved(this);
+        // Random shows one of the others, and starts with that one if it's picked
+        int lucky = Backdrop.other(Backdrop.saved(this));
         LinearLayout list = column();
-        for (int i = 0; i < Backdrop.NAMES.length; i++) {
-            int style = i;
-            View v = line(Backdrop.NAMES[i], true, () -> {
-                Backdrop.save(this, style);
+        for (int i = 0; i <= Backdrop.NAMES.length; i++) {
+            boolean random = i == Backdrop.RANDOM;
+            int style = random ? lucky : i;
+            View v = line(random ? "Random" : Backdrop.NAMES[i], true, () -> {
+                if (random) Backdrop.saveRandom(this, style);
+                else Backdrop.save(this, style);
                 closeOverlays();
             });
             View.OnFocusChangeListener colors = v.getOnFocusChangeListener();
@@ -557,9 +581,9 @@ public final class HomeActivity extends Activity {
             list.addView(v);
         }
         // Back, or Home, puts the saved one on again
-        showOverlay("Background", "OK keeps the one you're on. Back cancels", list, SEE_THROUGH,
-                () -> sky.show(Backdrop.saved(this)));
-        list.getChildAt(saved).requestFocus();
+        showOverlay("Background", "OK keeps the one you're on. Back cancels. Random changes each time the TV wakes",
+                list, SEE_THROUGH, () -> sky.show(Backdrop.saved(this)));
+        list.getChildAt(Backdrop.choice(this)).requestFocus();
     }
 
     // ---- All apps and inputs ----

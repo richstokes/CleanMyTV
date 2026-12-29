@@ -59,6 +59,8 @@ Up to eight apps, the time and date, and buttons for inputs, all apps and settin
 
 Seven of them, all moving. Hold Home on the remote for the launcher's options and pick one. Holding OK on the settings button opens the same options.
 
+Random, at the end of the list, switches to a different one each time the TV wakes from standby or the launcher starts.
+
 | Background | What it is | Colors |
 |---|---|---|
 | Ribbons | Two bands of light that ripple | Follow the time of day |

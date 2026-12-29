@@ -30,6 +30,8 @@ import javax.microedition.khronos.opengles.GL10;
  */
 final class Backdrop extends GLSurfaceView implements GLSurfaceView.Renderer {
     static final String[] NAMES = {"Ribbons", "Glow", "Contours", "Horizon", "Caustics", "Fireplace", "Galaxy"};
+    // Not a background: the choice that means a different one each time the launcher starts or the TV wakes
+    static final int RANDOM = NAMES.length;
     private static final int RIBBONS = 0, GLOW = 1, CONTOURS = 2, HORIZON = 3, CAUSTICS = 4, FIREPLACE = 5, GALAXY = 6;
     // Soft ones are drawn at half the UI's size and scaled up. Thin lines need every pixel.
     private static final boolean[] FULL_SIZE = {false, false, true, false, true, false, true};
@@ -55,13 +57,38 @@ final class Backdrop extends GLSurfaceView implements GLSurfaceView.Renderer {
     // The hills repeat this often, so their drift can wrap around
     private static final double HILL_REPEAT = 2 * Math.PI / 1.7;
 
-    static int saved(Context c) {
+    /** What was picked in the options: one of the backgrounds, or RANDOM. */
+    static int choice(Context c) {
         int style = c.getSharedPreferences("backdrop", Context.MODE_PRIVATE).getInt("style", RIBBONS);
+        return style >= 0 && style <= RANDOM ? style : RIBBONS;
+    }
+
+    /** The background to draw. With RANDOM picked, that's whichever one it's on for now. */
+    static int saved(Context c) {
+        int style = choice(c);
+        if (style == RANDOM) style = c.getSharedPreferences("backdrop", Context.MODE_PRIVATE).getInt("now", RIBBONS);
         return style >= 0 && style < NAMES.length ? style : RIBBONS;
     }
 
     static void save(Context c, int style) {
         c.getSharedPreferences("backdrop", Context.MODE_PRIVATE).edit().putInt("style", style).apply();
+    }
+
+    /** Picks RANDOM, starting with this background. */
+    static void saveRandom(Context c, int first) {
+        c.getSharedPreferences("backdrop", Context.MODE_PRIVATE).edit().putInt("style", RANDOM)
+                .putInt("now", first).apply();
+    }
+
+    /** With RANDOM picked, moves on to another background. Otherwise does nothing. */
+    static void roll(Context c) {
+        if (choice(c) == RANDOM) saveRandom(c, other(saved(c)));
+    }
+
+    /** Any background but this one. */
+    static int other(int style) {
+        int next = new Random().nextInt(NAMES.length - 1);
+        return next < style ? next : next + 1;
     }
 
     private static final String VERTEX = ""
