@@ -6,7 +6,7 @@ README.md covers what the scripts do and how to run them. This is what it doesn'
 
 - Commit and push straight to `main` as you go. No branches or PRs
 - The repo is public. Never commit the TV's IP, serial, Wi-Fi name, account names, `.env`, `state/`, `snapshots/` or `launcher/signing.keystore`
-- When you change how the launcher looks, replace `docs/launcher.png` (command below) and check it shows nothing personal. That one shows Ribbons. `docs/launcher-glow.png`, `-contours.png`, `-horizon.png`, `-caustics.png`, `-fireplace.png` and `-galaxy.png` are the same shot with each other background, 640 wide. Put the background back to what it was afterwards
+- When you change how the launcher looks, replace `docs/launcher.png` (command below) and check it shows nothing personal. That one shows Ribbons. `docs/launcher-glow.png`, `-contours.png`, `-life.png`, `-caustics.png`, `-fireplace.png` and `-galaxy.png` are the same shot with each other background, 640 wide. Put the background back to what it was afterwards
 - Keep scripts idempotent, reversible and compatible with macOS bash 3.2
 - Don't delete `state/`. `restore.sh` depends on it
 - In a git worktree, link `.env`, `state`, `snapshots` and `launcher/signing.keystore` from the main checkout before building or installing anything. `build.sh` makes a new key when there isn't one, and installing a build signed with a different key replaces the app, which wipes the tiles and background chosen on the TV
@@ -42,8 +42,9 @@ README.md covers what the scripts do and how to run them. This is what it doesn'
 - The version is a hash of the source, which is how the installer knows whether to rebuild
 - `HomeService` handles the remote's Home and Settings buttons. It also redirects Home on TVs where Google's launcher has to stay on
 - `HomeService` ignores Google's launcher for 10 seconds after an app is opened. Its events can arrive late and used to pull people back out of apps
-- The backgrounds (`Backdrop`) are OpenGL ES 2 shaders on a `GLSurfaceView`. Soft ones are drawn at 960x540 and scaled up, Contours, Caustics and Galaxy at full size. All seven hold 60fps on this TV. Fireplace hasn't been tried at full size since it became a scene
+- The backgrounds (`Backdrop`) are OpenGL ES 2 shaders on a `GLSurfaceView`. Soft ones are drawn at 960x540 and scaled up, Contours, Life, Caustics and Galaxy at full size. All seven hold 60fps on this TV. Fireplace hasn't been tried at full size since it became a scene
 - Caustics, Fireplace and Galaxy are 3D scenes. The other four are one fragment shader each
+- Life's game is played in Java on a 64x64 board, 4 generations a second, and handed to its shader as four small textures: the last generation and this one, and a blurred copy of each for the glow. The board is made again, at random, whenever the surface is, which includes coming back from an app
 - Caustics draws its light as a 300x170 grid of triangles pushed around in the vertex shader, once per color, into a 512x512 texture that repeats. The sea bed and the shafts of light both read from it. Fireplace draws its flames into a 512x512 texture too, then puts them among the logs and uses the texture's mipmaps for the glow
 - Galaxy is about 900 cloud sprites and 13,000 stars, all placed in the vertex shaders. Its clouds are drawn into a 480x270 texture first, because at 640x360 about 1 frame in 10 came late
 - Noise read through `n()` in the shaders snaps to a grid, which shows up as squares once it's thresholded or stretched. Use `soft()` for anything with hard edges, like embers and bark

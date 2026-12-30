@@ -20,21 +20,22 @@ import javax.microedition.khronos.opengles.GL10;
 
 /**
  * The moving background, drawn by the GPU every frame. There are a few to choose from, and the
- * choice is shared by the home screen and the screensaver. Most take their colors from
- * {@link Sky}. Caustics and Fireplace keep their own, since water is blue and fire isn't.
+ * choice is shared by the home screen and the screensaver. Ribbons, Glow and Contours take their
+ * colors from {@link Sky}. The rest keep their own, since water is blue and fire isn't.
  *
- * The first four are one fragment shader each. Caustics, Fireplace and Galaxy are scenes with
- * depth to them, built from a few pictures drawn each frame and thousands of small squares.
+ * The first four are one fragment shader each, and Life's is shown a game that's played here.
+ * Caustics, Fireplace and Galaxy are scenes with depth to them, built from a few pictures drawn
+ * each frame and thousands of small squares.
  * Anything that depends on the time is worked out here and handed over in p[], already wrapped
  * to a small range: the TV's uptime is too big a number for the GPU to do smooth arithmetic on.
  */
 final class Backdrop extends GLSurfaceView implements GLSurfaceView.Renderer {
-    static final String[] NAMES = {"Ribbons", "Glow", "Contours", "Horizon", "Caustics", "Fireplace", "Galaxy"};
+    static final String[] NAMES = {"Ribbons", "Glow", "Contours", "Life", "Caustics", "Fireplace", "Galaxy"};
     // Not a background: the choice that means a different one each time the launcher starts or the TV wakes
     static final int RANDOM = NAMES.length;
-    private static final int RIBBONS = 0, GLOW = 1, CONTOURS = 2, HORIZON = 3, CAUSTICS = 4, FIREPLACE = 5, GALAXY = 6;
+    private static final int RIBBONS = 0, GLOW = 1, CONTOURS = 2, LIFE = 3, CAUSTICS = 4, FIREPLACE = 5, GALAXY = 6;
     // Soft ones are drawn at half the UI's size and scaled up. Thin lines need every pixel.
-    private static final boolean[] FULL_SIZE = {false, false, true, false, true, false, true};
+    private static final boolean[] FULL_SIZE = {false, false, true, true, true, false, true};
     private static final int W = 960, H = 540;
     // The sheet of light in Caustics: this many squares, reaching a little past the picture's edges
     private static final int SHEET_W = 300, SHEET_H = 170;
@@ -53,9 +54,24 @@ final class Backdrop extends GLSurfaceView implements GLSurfaceView.Renderer {
     // Everything in the fire runs at this fraction of the speed it was first tuned at, which was too lively
     private static final double FIRE_PACE = 0.72;
     private static final float ASPECT = 16 / 9f;
-    private static final float HORIZON_AT = 0.47f;
-    // The hills repeat this often, so their drift can wrap around
-    private static final double HILL_REPEAT = 2 * Math.PI / 1.7;
+    // The board in Life is this many cells each way, and joins up with itself at the edges. A power
+    // of two, so its textures can repeat.
+    private static final int BOARD = 64;
+    // Generations a second
+    private static final double LIFE_PACE = 4;
+    // Things to drop onto the board when it goes quiet: a glider, the R-pentomino, an acorn, a
+    // spaceship, diehard and a ring
+    private static final int[][][] SHAPES = {
+            {{1, 0}, {2, 1}, {0, 2}, {1, 2}, {2, 2}},
+            {{1, 0}, {2, 0}, {0, 1}, {1, 1}, {1, 2}},
+            {{1, 0}, {3, 1}, {0, 2}, {1, 2}, {4, 2}, {5, 2}, {6, 2}},
+            {{1, 0}, {4, 0}, {0, 1}, {0, 2}, {4, 2}, {0, 3}, {1, 3}, {2, 3}, {3, 3}},
+            {{6, 0}, {0, 1}, {1, 1}, {1, 2}, {5, 2}, {6, 2}, {7, 2}},
+            {{2, 0}, {3, 0}, {4, 0}, {0, 2}, {5, 2}, {0, 3}, {5, 3}, {0, 4}, {5, 4}, {2, 5}, {3, 5}, {4, 5}}};
+    // A cell's color as it ages: how old it is by the time it has fully turned each one
+    private static final float[][] NEON = {{0.30f, 0.95f, 1.00f}, {0.00f, 0.78f, 1.00f}, {0.32f, 0.24f, 1.00f},
+            {1.00f, 0.08f, 0.72f}, {1.00f, 0.50f, 0.10f}};
+    private static final float[][] NEON_AT = {{0, 2}, {3, 12}, {12, 34}, {60, 130}};
 
     /** What was picked in the options: one of the backgrounds, or RANDOM. */
     static int choice(Context c) {
@@ -193,43 +209,35 @@ final class Backdrop extends GLSurfaceView implements GLSurfaceView.Renderer {
             + "  gl_FragColor = finish(s);\n"
             + "}\n",
 
-            // Horizon: hills drifting past under a sun or moon that follows the clock.
-            // p: 0-3 how far each layer of hills has drifted, 4-5 where the sun or moon is, 6 whether
-            // it's the moon, 7 how much it's night, 8-9 the stars' twinkling
+            // Life: Conway's game, seen from straight above. Each cell is a square of neon tube.
+            // was and now hold the last generation and this one: a cell's color, and how much is
+            // left of one that died. wasGlow and nowGlow are the same, spread out.
+            // p: 0 how far from one to the other, 1-2 how far the board has slid, 3 the size of a
+            // pixel in cells
             ""
-            + "float hash(vec2 c) { return fract(sin(dot(c, vec2(12.9898, 78.233))) * 43758.5453); }\n"
-            + "float ridge(float x) {\n"
-            + "  return 0.6 * sin(x * 1.7) + 0.3 * sin(x * 3.4 + 1.3) + 0.1 * sin(x * 8.5 + 4.0);\n"
-            + "}\n"
+            + "uniform sampler2D was, now, wasGlow, nowGlow;\n"
             + "void main() {\n"
-            + "  float x = uv.x * ASPECT, y = uv.y;\n"
-            + "  const float H = 0.47;\n"
-            // Sky: dark overhead, glowing toward the horizon
-            + "  float low = smoothstep(-0.1, H + 0.05, y);\n"
-            + "  vec3 s = base + one * 0.06 + (one * 0.50 + two * 0.22) * low * low * low;\n"
-            // Stars, each in its own cell and twinkling out of step with the rest
-            + "  vec2 cell = floor(vec2(x, y) * 34.0), inCell = fract(vec2(x, y) * 34.0);\n"
-            + "  float r = hash(cell);\n"
-            + "  vec2 at = vec2(hash(cell + 7.0), hash(cell + 13.0)) * 0.7 + 0.15;\n"
-            + "  float star = step(0.86, r) * smoothstep(0.11, 0.0, length(inCell - at));\n"
-            + "  star *= 0.55 + 0.45 * sin(p[8] + r * 40.0) * sin(p[9] + r * 23.0);\n"
-            + "  s += vec3(0.75, 0.82, 1.0) * star * p[7] * (1.0 - low) * 0.9;\n"
-            // The sun, or a smaller and paler moon
-            + "  float d = length(vec2(x, y) - vec2(p[4], p[5]));\n"
-            + "  vec3 lit = mix(edge, vec3(0.85, 0.90, 1.0), p[6] * 0.7);\n"
-            + "  float size = mix(0.050, 0.032, p[6]);\n"
-            + "  s += lit * (mix(0.50, 0.22, p[6]) * exp(-d * d / 0.05) + 0.25 * exp(-d * d / 0.4));\n"
-            + "  s += lit * 1.4 * (1.0 - smoothstep(size - 0.003, size + 0.003, d));\n"
-            // Hills, far to near. Far ones are hazy and slow, near ones dark and quicker.
-            + "  vec3 haze = base + one * 0.40 + two * 0.18;\n"
-            + "  for (int i = 0; i < 4; i++) {\n"
-            + "    float f = float(i);\n"
-            + "    float top = H + 0.02 + 0.075 * f - (0.045 + 0.012 * f) * ridge(x * (1.6 - 0.25 * f) + p[i]);\n"
-            + "    float below = y - top;\n"
-            + "    vec3 hill = mix(haze * 0.62, base * 1.4, f / 3.0);\n"
-            + "    hill += one * 0.16 * exp(-max(below, 0.0) / 0.045) * (1.0 - f / 4.0);\n" // mist along each ridge
-            + "    s = mix(s, hill, smoothstep(0.0, 0.004, below));\n"
-            + "  }\n"
+            + "  vec2 g = vec2(uv.x, uv.y / ASPECT) * 64.0 + vec2(p[1], p[2]);\n"
+            + "  vec2 in1 = fract(g) - 0.5, at = (floor(g) + 0.5) / 64.0;\n"
+            + "  vec4 a = texture2D(was, at), b = texture2D(now, at);\n"
+            // Cells fade and grow in as they're born, and go the other way as they die
+            + "  float here = mix(step(0.004, a.r + a.g + a.b), step(0.004, b.r + b.g + b.b), p[0]);\n"
+            + "  vec3 c = mix(a.rgb, b.rgb, p[0]);\n"
+            + "  float px = p[3], w = 0.030 + px;\n"
+            + "  float out1 = max(abs(in1.x), abs(in1.y));\n"
+            + "  float d = out1 - 0.37 * (0.55 + 0.45 * here);\n"
+            // The tube is a thin hot line with a soft glow round it, and a little light inside
+            + "  float tube = exp(-d * d / (w * w)) * 1.25 + exp(-d * d / 0.010) * 0.22\n"
+            + "      + (1.0 - smoothstep(-px, px, d)) * 0.22;\n"
+            + "  vec3 s = vec3(0.004, 0.004, 0.013) + c * tube;\n"
+            // Where one died, its outline hangs on for a moment
+            + "  d = out1 - 0.37;\n"
+            + "  s += vec3(0.40, 0.10, 0.85) * mix(a.a, b.a, p[0]) * exp(-d * d / (w * w)) * 0.30;\n"
+            // The board's grid, barely there, and everyone's glow
+            + "  s += vec3(0.05, 0.07, 0.22) * (1.0 - smoothstep(0.0, px * 1.5, 0.5 - out1)) * 0.30;\n"
+            + "  s += mix(texture2D(wasGlow, g / 64.0).rgb, texture2D(nowGlow, g / 64.0).rgb, p[0]) * 0.75;\n"
+            + "  vec2 v = uv - 0.5;\n"
+            + "  s *= 1.0 - 0.9 * dot(v, v);\n"
             + "  gl_FragColor = finish(s);\n"
             + "}\n",
 
@@ -677,7 +685,7 @@ final class Backdrop extends GLSurfaceView implements GLSurfaceView.Renderer {
     private final float light;
     private final FloatBuffer quad;
     private static final String[] UNIFORMS = {"base", "one", "two", "edge", "light", "grainScale", "p", "noise", "ripples",
-            "flames"};
+            "flames", "was", "now", "wasGlow", "nowGlow"};
     private final int[] programs = new int[NAMES.length]; // 0 until built, -1 if it wouldn't build
     private final int[][] at = new int[NAMES.length][UNIFORMS.length];
     private int water; // the program for the light in Caustics. 0 until built, -1 if it wouldn't build
@@ -693,9 +701,17 @@ final class Backdrop extends GLSurfaceView implements GLSurfaceView.Renderer {
     private int blendClouds, cloudP, cloudLight, cloudPuffs, starP, starLight, starWash;
     private int[] cloudQuads, starQuads;
     private float[] cloudAhead;
+    private int life; // the board in Life. 0 until there is one
+    private byte[] cells = new byte[BOARD * BOARD], next = new byte[BOARD * BOARD];
+    private final int[] age = new int[BOARD * BOARD], lasts = new int[BOARD * BOARD];
+    private final float[] left = new float[BOARD * BOARD], lit = new float[BOARD * BOARD * 3], neon = new float[3];
+    private final ByteBuffer cellBytes = ByteBuffer.allocateDirect(BOARD * BOARD * 4);
+    private final ByteBuffer glowBytes = ByteBuffer.allocateDirect(BOARD * BOARD * 4);
+    private final Random chance = new Random();
+    private int newest; // which of each pair of Life's textures holds the latest generation
+    private long generation, generationAt;
     private final float[] p = new float[16];
     private float[] palette;
-    private float hour;
     private long paletteAt;
     private int width = W, height = H;
     private volatile int style;
@@ -723,6 +739,7 @@ final class Backdrop extends GLSurfaceView implements GLSurfaceView.Renderer {
     @Override
     public void onSurfaceCreated(GL10 gl, EGLConfig config) {
         for (int i = 0; i < programs.length; i++) programs[i] = 0;
+        life = 0;
         water = 0;
         fire = 0;
         star = 0;
@@ -775,14 +792,13 @@ final class Backdrop extends GLSurfaceView implements GLSurfaceView.Renderer {
         if (palette == null || now - paletteAt > 60000) {
             paletteAt = now;
             Calendar c = Calendar.getInstance();
-            hour = c.get(Calendar.HOUR_OF_DAY) + c.get(Calendar.MINUTE) / 60f;
-            palette = Sky.colors(hour);
+            palette = Sky.colors(c.get(Calendar.HOUR_OF_DAY) + c.get(Calendar.MINUTE) / 60f);
         }
         double t = now / 1000.0;
         switch (style) {
             case GLOW: glow(t); break;
             case CONTOURS: contours(t); break;
-            case HORIZON: horizon(t); break;
+            case LIFE: life(t); break;
             case CAUSTICS: caustics(t); break;
             case FIREPLACE: fireplace(t); break;
             case GALAXY: galaxy(t); break;
@@ -805,6 +821,10 @@ final class Backdrop extends GLSurfaceView implements GLSurfaceView.Renderer {
         GLES20.glUniform1i(u[7], 1);
         GLES20.glUniform1i(u[8], 4);
         GLES20.glUniform1i(u[9], 5);
+        GLES20.glUniform1i(u[10], 7 - newest);
+        GLES20.glUniform1i(u[11], 6 + newest);
+        GLES20.glUniform1i(u[12], 9 - newest);
+        GLES20.glUniform1i(u[13], 8 + newest);
         GLES20.glDrawArrays(GLES20.GL_TRIANGLE_STRIP, 0, 4);
         // Motes drifting in the water, and sparks off the fire
         if (style == CAUSTICS && water > 0) stars(moteQuads, 0, MOTES, 0.28f, 0.44f, 0.50f);
@@ -1224,17 +1244,134 @@ final class Backdrop extends GLSurfaceView implements GLSurfaceView.Renderer {
         p[4] = 0.5f / H; // the same width on screen however big the surface is
     }
 
-    private void horizon(double t) {
-        for (int i = 0; i < 4; i++) p[i] = (float) ((t * (0.006 + 0.007 * i) + i * 5.3) % HILL_REPEAT);
-        // Up on the left at 6, overhead at 12, down on the right at 18. Then the moon does the same.
-        boolean day = hour >= 6 && hour < 18;
-        double across = day ? (hour - 6) / 12 : ((hour + 6) % 24) / 12;
-        p[4] = (float) (ASPECT * (0.10 + 0.80 * across));
-        p[5] = (float) (HORIZON_AT + 0.05 - 0.40 * Math.sin(Math.PI * across));
-        p[6] = day ? 0 : 1;
-        p[7] = 1 - smooth((hour - 5) / 2) + smooth((hour - 17) / 2);
-        p[8] = turn(0, 0.9, t);
-        p[9] = turn(0, 0.37, t);
+    /** Plays the game, a generation at a time, and slides the board along slowly. */
+    private void life(double t) {
+        if (life == 0) life = board();
+        double g = t * LIFE_PACE;
+        long at = (long) Math.floor(g);
+        // One step, however long it's been: nobody saw the ones that were missed
+        if (at != generationAt) {
+            generationAt = at;
+            evolve(true);
+        }
+        // The change from one generation to the next is over three quarters of the way to the one after
+        double part = Math.min(1, (g - at) / 0.75);
+        p[0] = (float) (part * part * (3 - 2 * part));
+        p[1] = (float) (t * 0.22 % BOARD);
+        p[2] = (float) (t * 0.09 % BOARD);
+        p[3] = BOARD / (float) width;
+    }
+
+    /** A new board, scattered at random and then left to settle for a while. It's different every time. */
+    private int board() {
+        for (int k = 0; k < 4; k++) {
+            int[] tex = new int[1];
+            GLES20.glGenTextures(1, tex, 0);
+            GLES20.glActiveTexture(GLES20.GL_TEXTURE6 + k);
+            GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, tex[0]);
+            // The cells themselves have hard edges, and their glow is smooth
+            int filter = k < 2 ? GLES20.GL_NEAREST : GLES20.GL_LINEAR;
+            GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_MIN_FILTER, filter);
+            GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_MAG_FILTER, filter);
+            GLES20.glTexImage2D(GLES20.GL_TEXTURE_2D, 0, GLES20.GL_RGBA, BOARD, BOARD, 0, GLES20.GL_RGBA,
+                    GLES20.GL_UNSIGNED_BYTE, null);
+        }
+        GLES20.glActiveTexture(GLES20.GL_TEXTURE0);
+        Arrays.fill(cells, (byte) 0);
+        Arrays.fill(left, 0);
+        for (int i = 0; i < lasts.length; i++) lasts[i] = 90 + chance.nextInt(110);
+        for (int k = 0; k < 16; k++) scatter(cells, chance.nextInt(BOARD), chance.nextInt(BOARD), 9, 0.36f);
+        generation = 0;
+        for (int k = 0; k < 60; k++) evolve(k >= 58);
+        return 1;
+    }
+
+    /** Fills some of a square patch of the board. */
+    private void scatter(byte[] into, int x, int y, int size, float share) {
+        for (int b = 0; b < size; b++) {
+            for (int a = 0; a < size; a++) {
+                if (chance.nextFloat() < share) into[(y + b) % BOARD * BOARD + (x + a) % BOARD] = 1;
+            }
+        }
+    }
+
+    /**
+     * The next generation. The rules are Conway's, with two changes that keep it going for good: a
+     * cell that has lasted long enough burns out, and something new is dropped in now and then.
+     * show is whether this generation will be seen, which the ones a new board starts with aren't.
+     */
+    private void evolve(boolean show) {
+        int n = BOARD, wrap = BOARD - 1, alive = 0;
+        for (int y = 0; y < n; y++) {
+            int up = (y + wrap & wrap) * n, row = y * n, down = (y + 1 & wrap) * n;
+            for (int x = 0; x < n; x++) {
+                int l = x + wrap & wrap, r = x + 1 & wrap, i = row + x;
+                int around = cells[up + l] + cells[up + x] + cells[up + r] + cells[row + l] + cells[row + r]
+                        + cells[down + l] + cells[down + x] + cells[down + r];
+                boolean on = around == 3 || around == 2 && cells[i] == 1;
+                if (on && cells[i] == 1 && age[i] >= lasts[i]) on = false;
+                next[i] = (byte) (on ? 1 : 0);
+                if (on) alive++;
+            }
+        }
+        // More often when there isn't much left
+        generation++;
+        if (generation % (alive < n * n * 0.05 ? 3 : 12) == 0) {
+            int x = chance.nextInt(n), y = chance.nextInt(n);
+            if (chance.nextFloat() < 0.35f) scatter(next, x, y, 5 + chance.nextInt(5), 0.42f);
+            else {
+                boolean flipX = chance.nextBoolean(), flipY = chance.nextBoolean(), turn = chance.nextBoolean();
+                for (int[] at : SHAPES[chance.nextInt(SHAPES.length)]) {
+                    int a = turn ? at[1] : at[0], b = turn ? at[0] : at[1];
+                    next[(y + (flipY ? -b : b) & wrap) * n + (x + (flipX ? -a : a) & wrap)] = 1;
+                }
+            }
+        }
+        for (int i = 0; i < n * n; i++) {
+            if (next[i] == 1) {
+                age[i] = cells[i] == 1 ? age[i] + 1 : 0;
+                left[i] = 0;
+            } else left[i] = cells[i] == 1 ? 1 : left[i] * 0.72f;
+            if (!show) continue;
+            neon[0] = neon[1] = neon[2] = 0;
+            if (next[i] == 1) {
+                System.arraycopy(NEON[0], 0, neon, 0, 3);
+                for (int k = 0; k < NEON_AT.length; k++) {
+                    float by = smooth((age[i] - NEON_AT[k][0]) / (NEON_AT[k][1] - NEON_AT[k][0]));
+                    for (int c = 0; c < 3; c++) neon[c] += (NEON[k + 1][c] - neon[c]) * by;
+                }
+            }
+            for (int c = 0; c < 3; c++) cellBytes.put(i * 4 + c, (byte) (neon[c] * 255));
+            cellBytes.put(i * 4 + 3, (byte) (left[i] * 255));
+            // What it adds to the glow: its own light, or a little violet where one has just died
+            lit[i * 3] = neon[0] + 0.20f * left[i];
+            lit[i * 3 + 1] = neon[1] + 0.05f * left[i];
+            lit[i * 3 + 2] = neon[2] + 0.42f * left[i];
+        }
+        byte[] swap = cells;
+        cells = next;
+        next = swap;
+        if (!show) return;
+        // The glow is every cell's light spread over the cells around it
+        for (int y = 0; y < n; y++) {
+            for (int x = 0; x < n; x++) {
+                for (int c = 0; c < 3; c++) {
+                    float sum = 0;
+                    for (int b = -1; b <= 1; b++) {
+                        for (int a = -1; a <= 1; a++) {
+                            sum += lit[((y + b & wrap) * n + (x + a & wrap)) * 3 + c] * (2 - Math.abs(a)) * (2 - Math.abs(b));
+                        }
+                    }
+                    glowBytes.put((y * n + x) * 4 + c, (byte) Math.min(255, sum / 16 * 255));
+                }
+            }
+        }
+        newest = 1 - newest;
+        GLES20.glActiveTexture(GLES20.GL_TEXTURE6 + newest);
+        GLES20.glTexSubImage2D(GLES20.GL_TEXTURE_2D, 0, 0, 0, n, n, GLES20.GL_RGBA, GLES20.GL_UNSIGNED_BYTE, cellBytes);
+        GLES20.glActiveTexture(GLES20.GL_TEXTURE8 + newest);
+        GLES20.glTexSubImage2D(GLES20.GL_TEXTURE_2D, 0, 0, 0, n, n, GLES20.GL_RGBA, GLES20.GL_UNSIGNED_BYTE, glowBytes);
+        GLES20.glActiveTexture(GLES20.GL_TEXTURE0);
     }
 
     /** Long waves roll slower than short ones, as they do on real water. */

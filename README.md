@@ -9,7 +9,7 @@ There's also a clean ad-free home screen and screensaver to replace Google's.
 <p>
   <img src="docs/launcher-glow.png" width="32%" alt="The same home screen with the Glow background: soft pools of color">
   <img src="docs/launcher-contours.png" width="32%" alt="With the Contours background: thin contour lines">
-  <img src="docs/launcher-horizon.png" width="32%" alt="With the Horizon background: hills under a sun">
+  <img src="docs/launcher-life.png" width="32%" alt="With the Life background: Conway's Game of Life in neon squares">
   <img src="docs/launcher-caustics.png" width="32%" alt="With the Caustics background: sunlight rippling over the sea bed">
   <img src="docs/launcher-fireplace.png" width="32%" alt="With the Fireplace background: a log fire in the dark">
   <img src="docs/launcher-galaxy.png" width="32%" alt="With the Galaxy background: flying through clouds of gas and stars">
@@ -66,7 +66,7 @@ Random, at the end of the list, switches to a different one each time the TV wak
 | Ribbons | Two bands of light that ripple | Follow the time of day |
 | Glow | Soft pools of color that drift and merge | Follow the time of day |
 | Contours | The contour lines of a slowly shifting landscape | Follow the time of day |
-| Horizon | Hills under a sun or moon that follows the clock | Follow the time of day |
+| Life | Conway's Game of Life in neon squares, from a new random board each time | Its own |
 | Caustics | A swim along the sea bed, with sunlight rippling over the sand | Its own |
 | Fireplace | A log fire in the dark, with embers under it and sparks coming off | Its own |
 | Galaxy | A flight through the Milky Way, with gas clouds and stars going past | Its own |
