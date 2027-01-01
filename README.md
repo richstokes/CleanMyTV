@@ -76,6 +76,7 @@ Random, at the end of the list, switches to a different one each time the TV wak
 - A dim version of whichever background you picked, with a drifting clock
 - Everything moves slowly so nothing burns in
 - Starts after whatever idle time the TV is already set to
+- Stays away while Spotify is playing. Once you pause, the idle time starts again
 
 ### Arranging apps
 
@@ -101,6 +102,7 @@ Google's launcher claims Home at a priority normal apps can't match, and Google'
 - Android forgets any Wi-Fi network the setup app saved when it's turned off, and `--remove` doesn't bring it back. The installer checks first: if that would include the network you're using, it leaves both apps on and tells you
 - With both left on, the launcher still works. You may see Google's screen for a moment at boot, and it doesn't save any RAM
 - Google's launcher also handled the remote's Settings button, so an accessibility service in the app does that now, along with Home. It ignores other buttons and can't read the screen
+- Android only lets apps with notification access see what's playing, so the launcher gets that to spot Spotify. It filters out every type of notification
 - Holding Home no longer opens Google's quick settings
 - Casting and the remote's buttons still work on the TV this was built for. Some people report casting stops working with the setup app off, so check it on yours
 

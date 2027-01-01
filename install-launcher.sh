@@ -9,6 +9,7 @@ APP=com.cleanmytv.launcher
 HOME_SCREEN="$APP/.HomeActivity"
 SERVICE="$APP/$APP.HomeService"
 DREAM="$APP/.ClockDream"
+MUSIC="$APP/$APP.MusicService"
 STOCK=com.google.android.apps.tv.launcherx
 WIZARD=com.google.android.tungsten.setupwraith
 APK="$ROOT/launcher/build/launcher.apk"
@@ -47,6 +48,14 @@ restore_screensaver() {
   if [ -z "$old" ] || [ "$old" = null ]; then tv settings delete secure screensaver_components >/dev/null
   else tv settings put secure screensaver_components "$old"; fi
   log "put back the old screensaver"
+}
+
+music_allowed() { tv settings get secure enabled_notification_listeners | tr ':' '\n' | grep -qxF "$MUSIC"; }
+music_on() {
+  if music_allowed; then log "ok  the screensaver already waits for Spotify"; return; fi
+  tv cmd notification allow_listener "$MUSIC" >/dev/null
+  wait_for music_allowed || die "could not let the launcher see when Spotify is playing"
+  log "the screensaver now waits for Spotify"
 }
 
 is_off() { packages -d --user 0 | grep -qxF "$1"; }
@@ -149,6 +158,7 @@ install() {
   fi
 
   set_screensaver
+  music_on
   stock_off
 
   # The real check: ask for Google's home screen and see whether ours takes over.
@@ -165,6 +175,7 @@ remove() {
   local at_home=0
   if in_front; then at_home=1; fi
   restore_screensaver
+  if music_allowed; then tv cmd notification disallow_listener "$MUSIC" >/dev/null; fi
   if [ -s "$STATE/launcher-disabled" ]; then
     stock_on
     log "turned Google's launcher back on"
