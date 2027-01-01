@@ -76,7 +76,7 @@ Random, at the end of the list, switches to a different one each time the TV wak
 - A dim version of whichever background you picked, with a drifting clock
 - Everything moves slowly so nothing burns in
 - Starts after whatever idle time the TV is already set to
-- Stays away while Spotify is playing. Once you pause, the idle time starts again
+- Stays away while Spotify is playing on screen. Once you pause or go back to the home screen, the idle time starts again
 
 ### Arranging apps
 

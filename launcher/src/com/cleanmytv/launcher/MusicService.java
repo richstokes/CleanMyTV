@@ -10,7 +10,7 @@ import android.service.notification.NotificationListenerService;
 import java.util.List;
 
 /**
- * Keeps the screensaver away while Spotify is playing.
+ * Keeps the screensaver away while Spotify is playing and on screen.
  *
  * Android only tells notification listeners what other apps are playing, so this is one. The
  * manifest filters out every kind of notification, so it isn't sent any.
@@ -18,6 +18,11 @@ import java.util.List;
 public final class MusicService extends NotificationListenerService
         implements MediaSessionManager.OnActiveSessionsChangedListener {
     private static final String SPOTIFY = "com.spotify.tv.android";
+
+    private static MusicService running;
+    private static boolean atHome;
+    private static boolean dreaming;
+    private static String opened; // the app last opened from the home screen, if known
 
     private final MediaController.Callback changed = new MediaController.Callback() {
         @Override
@@ -34,6 +39,30 @@ public final class MusicService extends NotificationListenerService
     private PowerManager.WakeLock awake;
     private MediaController spotify;
 
+    /**
+     * Call when the home screen appears or goes away. Android won't say which app is in front, so
+     * this goes by what was opened from here. If that isn't known, it's taken to be Spotify.
+     */
+    static void home(boolean showing) {
+        atHome = showing;
+        if (showing) opened = null;
+        if (running != null) running.update();
+    }
+
+    /** Call when the screensaver starts or ends. It stops the home screen, which isn't leaving it. */
+    static void dreaming(boolean on) {
+        dreaming = on;
+        if (running != null) running.update();
+    }
+
+    /**
+     * Call when opening an app. Only counts from the home screen: Settings opened on top of
+     * Spotify goes back to Spotify, and nothing would tell us.
+     */
+    static void opening(String app) {
+        if (atHome) opened = app;
+    }
+
     // Nothing but the old screen locks works from a service with no window
     @SuppressWarnings("deprecation")
     @Override
@@ -46,6 +75,7 @@ public final class MusicService extends NotificationListenerService
                 PowerManager.SCREEN_BRIGHT_WAKE_LOCK | PowerManager.ON_AFTER_RELEASE,
                 "CleanMyTV:music");
         awake.setReferenceCounted(false);
+        running = this;
     }
 
     @Override
@@ -64,6 +94,7 @@ public final class MusicService extends NotificationListenerService
     @Override
     public void onDestroy() {
         stop();
+        running = null;
         super.onDestroy();
     }
 
@@ -91,8 +122,10 @@ public final class MusicService extends NotificationListenerService
         PlaybackState s = spotify == null ? null : spotify.getPlaybackState();
         boolean playing = s != null && (s.getState() == PlaybackState.STATE_PLAYING
                 || s.getState() == PlaybackState.STATE_BUFFERING);
-        if (playing == awake.isHeld()) return;
-        if (playing) awake.acquire();
+        boolean inFront = !atHome && (opened == null || SPOTIFY.equals(opened));
+        boolean hold = playing && inFront && !dreaming;
+        if (hold == awake.isHeld()) return;
+        if (hold) awake.acquire();
         else awake.release();
     }
 

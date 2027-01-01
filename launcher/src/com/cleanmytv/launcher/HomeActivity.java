@@ -2,6 +2,7 @@ package com.cleanmytv.launcher;
 
 import android.app.Activity;
 import android.content.BroadcastReceiver;
+import android.content.ComponentName;
 import android.content.Context;
 import android.content.Intent;
 import android.content.IntentFilter;
@@ -165,6 +166,18 @@ public final class HomeActivity extends Activity {
     }
 
     @Override
+    protected void onStart() {
+        super.onStart();
+        MusicService.home(true);
+    }
+
+    @Override
+    protected void onStop() {
+        MusicService.home(false);
+        super.onStop();
+    }
+
+    @Override
     protected void onResume() {
         super.onResume();
         resumed = true;
@@ -204,6 +217,8 @@ public final class HomeActivity extends Activity {
 
     static void open(Context c, Intent i) {
         HomeService.opening();
+        ComponentName app = i.resolveActivity(c.getPackageManager());
+        MusicService.opening(app == null ? "" : app.getPackageName());
         try {
             c.startActivity(i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
         } catch (RuntimeException e) {

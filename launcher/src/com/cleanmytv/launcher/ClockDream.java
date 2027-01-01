@@ -26,6 +26,7 @@ public final class ClockDream extends DreamService {
     @Override
     public void onAttachedToWindow() {
         super.onAttachedToWindow();
+        MusicService.dreaming(true);
         setInteractive(false);
         setFullscreen(true);
 
@@ -58,6 +59,12 @@ public final class ClockDream extends DreamService {
         clock.animate().alpha(1).setDuration(1500);
         sky.onResume();
         drift();
+    }
+
+    @Override
+    public void onDetachedFromWindow() {
+        MusicService.dreaming(false);
+        super.onDetachedFromWindow();
     }
 
     @Override
